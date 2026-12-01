@@ -353,6 +353,10 @@ describe('buildCounter', () => {
     expect([plates.map(({ filament }) => filament), build(counter({ plateFilament: 3 })).third !== undefined]).toEqual([[3, 3], true])
   })
 
+  it('refuses a stand on an axle counter', () => {
+    expect(() => part('stand')).toThrow(/stacked/)
+  })
+
   it('stands the assembly on the plates’ feet', () => {
     expect(bounds(build(counter()).mesh).min[2]).toBeCloseTo(0, 6)
   })
@@ -364,5 +368,187 @@ describe('buildCounter', () => {
     const { width, height } = counterLayout(counter())
 
     expect([span(0), span(2)].map((value) => value.toFixed(3))).toEqual([width, height].map((value) => value.toFixed(3)))
+  })
+})
+
+const stacked = (changes: Partial<CounterConfig> = {}) => counter({ build: 'stack', ...changes })
+const stackPart = (name: CounterPart, changes: Partial<CounterConfig> = {}, dial?: number) =>
+  build(stacked({ ...changes, part: name, dial }))
+const STACKS: [string, Partial<CounterConfig>][] = [
+  ['the default', {}],
+  ['the smallest', { size: MIN_COUNTER_SIZE }],
+  ['the largest', { size: MAX_COUNTER_SIZE }],
+  ['engraved digits', { digits: 'engraved' }],
+  ['raised digits', { digits: 'raised', relief: 0.7 }],
+  ['the deepest inlay', { relief: highest('relief'), inlay: highest('inlay') }],
+  ['the stand on the left', { stand: 0 }],
+  ['one dial from 1 to 16 on a stand', { dials: 1, faces: 16, first: 1 }],
+  ['four dials of six at the smallest size', { dials: 4, stand: 2, faces: 6, first: 1, size: MIN_COUNTER_SIZE }],
+  ['twenty numbers counting down', { faces: 20, first: 1, countDown: true }],
+  ['the lowest click', { detent: lowest('detent') }],
+  ['the highest click at the smallest size', { detent: highest('detent'), size: MIN_COUNTER_SIZE }],
+  ['6×3 magnets', { magnets: { diameter: 6, thickness: 3, clearance: 0.2, depthClearance: 0.1 } }],
+  ['a pointer', { mark: 'pointer' }],
+  ['a third-colour stand without a mark', { plateFilament: 3, mark: 'none' }],
+]
+
+/** Whether a horizontal slice through the part at `z` is solid at its middle, or anywhere past `radius` from it. */
+function solidAt(mesh: Mesh, z: number, radius?: number) {
+  return withSolids([mesh], (solid) => {
+    const { min, max } = solid.boundingBox()
+    const centre: [number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2]
+    const section = solid.slice(z)
+    const probe =
+      radius === undefined
+        ? wasm.CrossSection.circle(0.05, 16).translate(centre)
+        : wasm.CrossSection.square([1000, 1000], true).subtract(wasm.CrossSection.circle(radius, 96)).translate(centre)
+    const area = section.intersect(probe).area()
+    section.delete()
+    probe.delete()
+    return area > 1e-6
+  })
+}
+
+describe('buildCounter as a stack', () => {
+  it('makes a stand and a dial for each count', () => {
+    expect(counterParts(stacked()).map(({ name }) => name)).toEqual(['stand', 'dial-1', 'dial-2'])
+  })
+
+  describe.each(STACKS)('with %s', (_config, changes) => {
+    const config = stacked(changes)
+    const scale = config.size / 34.95
+    const digitFloor =
+      scale * (16.6 + 1.06 * (config.faces - 10)) - (config.digits === 'inlaid' ? config.relief + config.inlay : config.relief) - 0.1
+    /** The socket's floor and the pocket above it, the only ceilings a piece has. */
+    const roofs = scale * 1.6 + 0.3 + config.magnets.thickness + config.magnets.depthClearance + 1e-3
+    const parts = counterParts(config)
+
+    describe.each(parts.map(({ part: name, dial, name: label }) => [label, name, dial] as const))('the %s', (_label, name, dial) => {
+      const built = () => stackPart(name, changes, dial)
+
+      it('prints as one solid body', () => {
+        expect(bodiesIn(built().mesh)).toBe(1)
+      })
+
+      it('stands on the plate', () => {
+        expect(bounds(built().mesh).min[2]).toBeCloseTo(0, 6)
+      })
+
+      it('prints without supports', () => {
+        expect(unsupported(built().mesh, name === 'dial' ? { digits: digitFloor, recess: roofs } : { recess: roofs })).toBe(0)
+      })
+
+      it('leaves no two vertices at one position', () => {
+        expect(duplicateVertices(built().mesh)).toBe(0)
+      })
+
+      it('exports watertight once welded', () => {
+        expect(openEdges(built().mesh)).toBe(0)
+      })
+
+      it('keeps its second colour out of its body', () => {
+        const { mesh, inserts } = built()
+
+        expect(inserts ? overlap(mesh, inserts) : 0).toBeLessThan(1e-3)
+      })
+    })
+
+    it('clicks every piece into its neighbours without one reaching into another', () => {
+      const total = parts.reduce((sum, { part: name, dial }) => sum + volumeOf(stackPart(name, changes, dial).mesh), 0)
+      const { mesh, third } = build(config)
+
+      expect(Math.abs(total - volumeOf(mesh) - volumeOf(third))).toBeLessThan(1e-2)
+    })
+
+    it.each([
+      ['assembled', false],
+      ['exploded', true],
+    ])('frames the %s counter around all its parts', (_name, exploded) => {
+      const { mesh, inserts, third } = build({ ...config, exploded })
+      const { width, length, height, minZ } = counterLayout({ ...config, exploded })
+      const outside = [mesh, inserts, third]
+        .flatMap((solid) => (solid ? vertices(solid) : []))
+        .filter(
+          ([x, y, z]) => Math.abs(x) > width / 2 + 1e-4 || Math.abs(y) > length / 2 + 1e-4 || z < minZ - 1e-4 || z > minZ + height + 1e-4,
+        )
+
+      expect(outside).toEqual([])
+    })
+
+    it('separates every part when exploded', () => {
+      const { mesh, third } = build({ ...config, exploded: true })
+
+      expect(bodiesIn(mesh) + (third ? bodiesIn(third) : 0)).toBe(parts.length)
+    })
+  })
+
+  it.each([2, 3])('holds %smm magnets flush with the boss and the socket floor', (thickness) => {
+    const magnets = { ...stacked().magnets, thickness }
+    const { mesh } = stackPart('dial', { size: 50, magnets })
+    const scale = 50 / 34.95
+    const bossTop = (9.5 + 1.6) * scale
+    const socketFloor = 1.6 * scale + 0.3
+    const pocket = thickness + magnets.depthClearance
+
+    expect([
+      solidAt(mesh, bossTop - pocket + 0.02),
+      solidAt(mesh, bossTop - pocket - 0.02),
+      solidAt(mesh, socketFloor + pocket - 0.02),
+      solidAt(mesh, socketFloor + pocket + 0.02),
+    ]).toEqual([false, true, false, true])
+  })
+
+  it('stands each bump as tall as the click, as a real distance at any size', () => {
+    const { mesh } = stackPart('dial', { size: 50, detent: 0.6 })
+    const end = 9.5 * (50 / 34.95)
+    /** Past the boss's foot, so only the bumps reach above the end. */
+    const beyondBoss = 6 * (50 / 34.95)
+
+    expect([solidAt(mesh, end + 0.58, beyondBoss), solidAt(mesh, end + 0.62, beyondBoss)]).toEqual([true, false])
+  })
+
+  it('rests every dial with its first number under the mark, which counting down leaves in place', () => {
+    /** The digits on the top face of the leftmost dial. */
+    const topDigits = (changes: Partial<CounterConfig>) => {
+      const config = stacked({ stand: 1, ...changes })
+      const { inserts } = build(config)
+      const { width, height } = counterLayout(config)
+      const scale = config.size / 34.95
+      return withSolids([inserts!], (solid) => {
+        // Above the dial's corners and either side of the middle, clear of the neighbouring faces' digits.
+        const box = wasm.Manifold.cube([9.5 * scale, 4 * scale, 3 * scale], false).translate([-width / 2, -2 * scale, height - 3 * scale])
+        const top = solid.intersect(box)
+        const volume = top.volume()
+        top.delete()
+        box.delete()
+        return volume
+      })
+    }
+
+    expect(topDigits({ countDown: true })).toBeCloseTo(topDigits({}), 3)
+  })
+
+  it('reports the assembled width and height exactly', () => {
+    const { mesh, inserts } = build(stacked())
+    const points = [...vertices(mesh), ...vertices(inserts!)]
+    const span = (axis: number) => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]))
+    const { width, height } = counterLayout(stacked())
+
+    expect([span(0), span(2)].map((value) => value.toFixed(3))).toEqual([width, height].map((value) => value.toFixed(3)))
+  })
+
+  it.each([
+    ['too thick', { diameter: 5, thickness: 6 }],
+    ['too wide', { diameter: 22, thickness: 2 }],
+  ])('refuses magnets %s for the dials', (problem, size) => {
+    expect(() => stackPart('dial', { magnets: { ...stacked().magnets, ...size } })).toThrow(problem)
+  })
+
+  it('has no axle or plates', () => {
+    expect(() => stackPart('axle')).toThrow(/no axle/)
+  })
+
+  it('prints the stand in the third filament when asked', () => {
+    expect(counterParts(stacked({ plateFilament: 3 })).find(({ part: name }) => name === 'stand')?.filament).toBe(3)
   })
 })

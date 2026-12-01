@@ -248,6 +248,31 @@ describe('workspace state', () => {
     expect(loadWorkspace(storage).counter).toEqual(saved.counter)
   })
 
+  it('keeps a counter saved before stacks round its axle, with all its settings', () => {
+    const saved = defaultWorkspace()
+    const counter = JSON.parse(JSON.stringify({ ...saved.counter, dials: 3, faces: 12, first: 1 }))
+    delete counter.build
+    delete counter.stand
+    delete counter.detent
+    delete counter.magnets
+    const storage = { getItem: () => JSON.stringify({ version: 30, workspace: { ...saved, counter } }), setItem: () => undefined }
+
+    expect(loadWorkspace(storage).counter).toMatchObject({ build: 'axle', dials: 3, faces: 12, first: 1 })
+  })
+
+  it('gives the counter the shared magnet size', () => {
+    const workspace = defaultWorkspace()
+    const shared = { ...workspace.shared, magnets: { ...workspace.shared.magnets, diameter: 6, thickness: 3 } }
+
+    expect(synchronizeWorkspace({ ...workspace, shared }).counter.magnets).toMatchObject({ diameter: 6, thickness: 3 })
+  })
+
+  it('keeps the stand among the dials', () => {
+    const workspace = defaultWorkspace()
+
+    expect(synchronizeWorkspace({ ...workspace, counter: { ...workspace.counter, dials: 2, stand: 4 } }).counter.stand).toBe(2)
+  })
+
   it('refits every size-driven base setting nobody set by hand to a new footprint', () => {
     const workspace = defaultWorkspace()
     const base = synchronizeWorkspace({ ...workspace, base: resized(workspace.base, 65, 65) }).base
@@ -623,7 +648,8 @@ describe('resetting settings', () => {
     ['paintRack', (state: WorkspaceState) => state.paintRack],
     ['stem', (state: WorkspaceState) => state.stem],
     ['token', (state: WorkspaceState) => state.token],
-    ['counter', (state: WorkspaceState) => state.counter],
+    // The counter's magnets are the shared ones, which a reset leaves alone.
+    ['counter', ({ counter: { magnets: _shared, ...counter } }: WorkspaceState) => counter],
   ] as const)('restores the %s settings to their defaults', (part, read) => {
     expect(read(resetGenerator(customizedWorkspace(), part))).toEqual(read(defaultWorkspace()))
   })

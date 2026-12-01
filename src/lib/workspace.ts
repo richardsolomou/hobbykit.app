@@ -34,7 +34,7 @@ import type {
 } from '../core/geometry/types'
 
 const WORKSPACE_KEY = 'mini-bases.workspace'
-const WORKSPACE_VERSION = 30
+const WORKSPACE_VERSION = 31
 
 const SHAPES = new Set<string>(['round', 'oval', 'pill', 'rect', 'polygon'])
 
@@ -126,7 +126,15 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
   const pins = state.base.pinned.filter((pin) => !(fiveCross && pin === 'ribs'))
   return {
     ...state,
-    counter: fittedCounter(state.counter),
+    counter: fittedCounter({
+      ...state.counter,
+      magnets: {
+        diameter: shared.magnets.diameter,
+        thickness: shared.magnets.thickness,
+        clearance: shared.magnets.clearance,
+        depthClearance: shared.magnets.depthClearance,
+      },
+    }),
     base: fitToSize({
       ...state.base,
       wallThickness: shared.wallThickness,
@@ -163,10 +171,13 @@ function fittedCounter(counter: CounterConfig): CounterConfig {
   const within = (value: number, [min, max]: readonly [number, number]) => Math.min(Math.max(value, min), max)
   const size = within(counter.size, [MIN_COUNTER_SIZE, MAX_COUNTER_SIZE])
   const faces = Math.round(within(counter.faces, COUNTER_FACES))
+  const dials = Math.round(within(counter.dials, [1, MAX_COUNTER_DIALS]))
   return {
     ...counter,
     size,
-    dials: Math.round(within(counter.dials, [1, MAX_COUNTER_DIALS])),
+    dials,
+    stand: Math.round(within(counter.stand, [0, dials])),
+    detent: within(counter.detent, COUNTER_RANGES.detent),
     faces,
     first: Math.round(within(counter.first, [0, MAX_COUNTER_VALUE + 1 - faces])),
     relief: within(counter.relief, [COUNTER_RANGES.relief[0], maximumCounterRelief({ ...counter, size })]),
@@ -235,6 +246,7 @@ const MIGRATIONS = [
   migrateWorkspaceV27,
   migrateWorkspaceV28,
   migrateWorkspaceV29,
+  migrateWorkspaceV30,
 ]
 
 function migrateWorkspace(version: unknown, value: unknown): unknown {
@@ -313,6 +325,15 @@ export function applyWorkspaceSetup(
   const kept = Object.entries(workspace.shared.magnetCounts).filter(([footprint]) => !replaced.includes(footprint))
   const magnetCounts = { ...Object.fromEntries(kept), ...candidate.shared.magnetCounts }
   return { workspace: synchronizeWorkspace({ ...candidate, shared: { ...candidate.shared, magnetCounts } }), part: key }
+}
+
+/** Counters gained a magnetic stack; every saved counter keeps the axle it was designed round. */
+function migrateWorkspaceV30(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value
+  const workspace = value as Record<string, unknown>
+  if (typeof workspace.counter !== 'object' || workspace.counter === null) return value
+  const { stand, detent, magnets } = defaultCounterConfig()
+  return { ...workspace, counter: { ...workspace.counter, build: 'axle', stand, detent, magnets } }
 }
 
 /** Counters were redesigned, sharing no settings with the dials they replaced. */

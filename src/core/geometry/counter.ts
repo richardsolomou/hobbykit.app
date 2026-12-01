@@ -107,6 +107,27 @@ const SEAT_GAP = 0.25
 /** Space an exploded preview leaves between parts along the axle. */
 const EXPLODED_GAP = 2
 
+/**
+ * A stack: straight dials and a stand one dial thick, each with a cone boss on its right end and a socket to take its
+ * neighbour's on its left, a magnet flush in each, and a ring of bumps round the boss that click into dimples round
+ * the next piece's socket. Every piece prints socket down, so the bumps and boss point up and the dimples and socket,
+ * 45° cones, open onto the plate.
+ */
+const STACK_CHAMFER = 0.5
+const BOSS = 1.6
+/** How much wall the boss keeps round its magnet at its top. */
+const BOSS_WALL = 1
+/** The ring of bumps, round from the axis, and each bump's radius where it meets the end. */
+const DETENT_RING = 11
+const BUMP_RADIUS = 1.2
+/** Material kept between neighbouring cuts in a stack piece. */
+const STACK_WALL = 0.8
+/** Real distances: the socket's play round the boss, across and along the axle, and the dimple's round the bump. */
+const SOCKET_PLAY = 0.3
+const DIMPLE_PLAY = 0.1
+/** Preview-only: the gap left between stacked pieces, so each reads as its own body. */
+const STACK_GAP = 0.1
+
 /** A ten-numbered dial across its flats at its widest, which `size` measures; every other size scales the whole counter from it. */
 export const DEFAULT_COUNTER_SIZE = 34.95
 /** Below this the spring arm is too thin to print and flex. */
@@ -124,6 +145,7 @@ export const COUNTER_RANGES = {
   dialClearance: [0.05, 0.3],
   click: [-0.3, 0.3],
   leadIn: [0, 0.6],
+  detent: [0.2, 0.8],
 } as const
 
 export const counterScale = ({ size }: Pick<CounterConfig, 'size'>): number => size / DEFAULT_COUNTER_SIZE
@@ -221,19 +243,24 @@ function faceFrame(side: DialSide, angle: number, shift: number) {
   return { across, along, normal, origin }
 }
 
-type ReachConfig = Pick<CounterConfig, 'faces' | 'first' | 'countDown' | 'digits' | 'relief' | 'size'>
+type ReachConfig = Pick<CounterConfig, 'build' | 'faces' | 'first' | 'countDown' | 'digits' | 'relief' | 'size'>
+/** How much a dial turns from its own frame as assembled, so its first value is on top. */
+const dialTurn = (config: Pick<CounterConfig, 'build' | 'faces'>) =>
+  180 - (config.build === 'stack' ? FIRST_FACE : faceGeometry(config.faces).bulbAngle)
+
 /** How far a dial reaches from the axle, turned as assembled: across the counter, up and down, by its corners or the tops of raised digits. */
 function dialReach(config: ReachConfig) {
   const geometry = faceGeometry(config.faces)
-  const turn = degrees(180 - geometry.bulbAngle)
+  const stack = config.build === 'stack'
+  const turn = degrees(dialTurn(config))
   const points: [number, number][] = Array.from({ length: config.faces }, (_corner, i) => {
     const angle = degrees(FIRST_FACE + geometry.pitch / 2 + i * geometry.pitch)
-    const radius = geometry.corner(DIAL_RINGS[1][1])
+    const radius = geometry.corner(stack ? STRAIGHT_RINGS[0][1] : DIAL_RINGS[1][1])
     return [radius * Math.cos(angle), radius * Math.sin(angle)]
   })
   if (config.digits === 'raised') {
     const height = config.relief / counterScale(config)
-    for (const side of [1, -1, 0] as const) {
+    for (const side of stack ? ([0] as const) : ([1, -1, 0] as const)) {
       for (const { angle, rings } of dialNumbers(config)) {
         const { across, along, normal, origin } = faceFrame(side, angle, geometry.shift)
         for (const [u, v] of rings.flat()) {
@@ -287,19 +314,39 @@ function arrangement({ dials }: Pick<CounterConfig, 'dials'>) {
   return { span, axleLength, placed, leftShift, rightShift, leftPlateShift, rightPlateShift }
 }
 
+/**
+ * A stack's pieces from left to right, the stand among the dials, each with its left end along the axle, and the whole
+ * length from the first piece's socket end to the last piece's boss. Exploded, each piece stands clear of its neighbour's boss.
+ */
+function stackArrangement({ dials, stand, exploded }: Pick<CounterConfig, 'dials' | 'stand' | 'exploded'>) {
+  const gap = STACK_GAP + (exploded ? BOSS + EXPLODED_GAP : 0)
+  const length = (dials + 1) * DIAL_BODY + dials * gap + BOSS
+  const pieces = Array.from({ length: dials + 1 }, (_piece, i) => ({
+    dial: i === stand ? undefined : i < stand ? i : i - 1,
+    left: -length / 2 + i * (DIAL_BODY + gap),
+  }))
+  return { length, pieces }
+}
+
 /** Across the counter's widest part, which sets its curve segments. */
 export const counterExportSize = (config: Pick<CounterConfig, 'size' | 'faces'>): number =>
   2 * faceGeometry(config.faces).corner(DIAL_RINGS[1][1]) * counterScale(config)
 
 export function counterParts(
-  config: Pick<CounterConfig, 'dials' | 'plateFilament'>,
+  config: Pick<CounterConfig, 'build' | 'dials' | 'plateFilament'>,
 ): { part: CounterPart; name: string; dial?: number; filament?: 3; settings?: Record<string, string> }[] {
   const plates = config.plateFilament === 3 ? { filament: 3 as const } : {}
+  const holders: ReturnType<typeof counterParts> =
+    config.build === 'stack'
+      ? [{ part: 'stand', name: 'stand', ...plates }]
+      : [
+          // The axle prints on an end, which then presses into a socket, so it keeps its first layer from spreading.
+          { part: 'axle', name: 'axle', settings: { elefant_foot_compensation: '0.3' } },
+          { part: 'left', name: 'left-plate', ...plates },
+          { part: 'right', name: 'right-plate', ...plates },
+        ]
   return [
-    // The axle prints on an end, which then presses into a socket, so it keeps its first layer from spreading.
-    { part: 'axle', name: 'axle', settings: { elefant_foot_compensation: '0.3' } },
-    { part: 'left', name: 'left-plate', ...plates },
-    { part: 'right', name: 'right-plate', ...plates },
+    ...holders,
     ...Array.from({ length: config.dials }, (_dial, i) => ({
       part: 'dial' as const,
       name: config.dials === 1 ? 'dial' : `dial-${i + 1}`,
@@ -313,6 +360,7 @@ const blankFace = (): CounterPlateFace => ({ text: '', image: null, threshold: 0
 export function defaultCounterConfig(): CounterConfig {
   return {
     kind: 'counter',
+    build: 'axle',
     size: DEFAULT_COUNTER_SIZE,
     dials: 2,
     faces: 10,
@@ -329,6 +377,9 @@ export function defaultCounterConfig(): CounterConfig {
     dialClearance: 0.1,
     click: 0,
     leadIn: 0,
+    stand: 1,
+    detent: 0.5,
+    magnets: { diameter: 5, thickness: 2, clearance: 0.2, depthClearance: 0.1 },
     segments: previewSegmentsFor(2 * faceGeometry(10).corner(DIAL_RINGS[1][1])),
   }
 }
@@ -346,20 +397,24 @@ export function counterName(config: Pick<CounterConfig, 'size' | 'dials' | 'face
 }
 
 /** The assembly's extents, axle along X, standing on its feet at Z = 0. */
-export function counterLayout(config: Pick<CounterConfig, 'size' | 'exploded' | 'dials' | 'mark' | ReachKeys>) {
+export function counterLayout(config: Pick<CounterConfig, 'size' | 'exploded' | 'dials' | 'stand' | 'mark' | ReachKeys>) {
   const scale = counterScale(config)
-  const { span, leftPlateShift, rightPlateShift } = arrangement(config)
   const reach = dialReach(config)
   const { shift } = faceGeometry(config.faces)
-  const spread = config.exploded ? leftPlateShift + rightPlateShift : 0
-  return {
-    width: scale * (span + 2 * PLATE + spread),
-    length: scale * 2 * reach.across,
-    height: scale * (footTip(config) + Math.max(config.mark === 'none' ? 0 : MARK_RADIUS + shift, PLATE_RADIUS + shift, reach.up)),
-    minZ: 0,
+  const height = scale * (footTip(config) + Math.max(config.mark === 'none' ? 0 : MARK_RADIUS + shift, PLATE_RADIUS + shift, reach.up))
+  if (config.build === 'stack') {
+    return {
+      width: scale * stackArrangement(config).length,
+      length: scale * 2 * Math.max(reach.across, PLATE_RADIUS + shift),
+      height,
+      minZ: 0,
+    }
   }
+  const { span, leftPlateShift, rightPlateShift } = arrangement(config)
+  const spread = config.exploded ? leftPlateShift + rightPlateShift : 0
+  return { width: scale * (span + 2 * PLATE + spread), length: scale * 2 * reach.across, height, minZ: 0 }
 }
-type ReachKeys = 'faces' | 'first' | 'countDown' | 'digits' | 'relief'
+type ReachKeys = 'build' | 'faces' | 'first' | 'countDown' | 'digits' | 'relief'
 
 const mat4 = (x: Vec3, y: Vec3, z: Vec3, t: Vec3 = [0, 0, 0]): Mat4 => [...x, 0, ...y, 0, ...z, 0, ...t, 1] as Mat4
 /** From a part's own frame to the assembly's: its Z along the axle, and its -X up, standing on feet whose tips are `tip` from the axle. */
@@ -390,7 +445,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
   const tip = footTip(config)
   return withOwner((own) => {
     if (config.size < MIN_COUNTER_SIZE - 1e-6) throw new Error('The dials are too small for their spring arms — enlarge them')
-    if (config.dialClearance <= 0) throw new Error('The dials need clearance to turn')
+    if (config.build === 'axle' && config.dialClearance <= 0) throw new Error('The dials need clearance to turn')
     if (config.relief > maximumCounterRelief(config) + 1e-6) throw new Error('Raised digits would stand past the plates — lower them')
     if (config.first + config.faces - 1 > MAX_COUNTER_VALUE)
       throw new Error(`Numbers stop at ${MAX_COUNTER_VALUE} — start lower or use fewer faces`)
@@ -434,7 +489,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
             ]),
           )
         : prism(axleOutline, -axleLength / 2, axleLength / 2)
-    const axle = own(axleBody.subtract(prism(circle(axleBore), -axleLength / 2 - 1, axleLength / 2 + 1)))
+    const axle = () => own(axleBody.subtract(prism(circle(axleBore), -axleLength / 2 - 1, axleLength / 2 + 1)))
 
     const plateRadius = PLATE_RADIUS + shift
     const markRadius = MARK_RADIUS + shift
@@ -528,7 +583,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
       const colours = [mark, artInlay].filter((solid) => solid !== undefined)
       return { body, colour: colours.length > 0 ? own(Manifold.union(colours)) : undefined }
     }
-    const plates = { left: plate(config.left), right: plate(config.right) }
+    const plates = () => ({ left: plate(config.left), right: plate(config.right) })
 
     const bulbAngle = geometry.bulbAngle
     const round = (angle: number) => bulbAngle + angle * along
@@ -588,9 +643,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
         ),
       )
     /** Inlaid numbers are engraved and filled below by the second filament; engraved ones are left for paint; raised ones stand on the faces in the second filament. */
-    const dial = ({ side, rib: ribbed }: { side: DialSide; rib: boolean }) => {
-      const shape = dialBody(side === 0 ? STRAIGHT_RINGS : DIAL_RINGS, ribbed)
-      const body = side < 0 ? own(shape.mirror([0, 0, 1])) : shape
+    const withDigits = (body: Manifold, side: DialSide) => {
       if (config.digits === 'raised') return { body, colour: engraved(side, 0, relief) }
       if (config.digits === 'engraved') return { body: own(body.subtract(engraved(side, -relief, OVERCUT))) }
       return {
@@ -598,23 +651,142 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
         colour: engraved(side, -relief - inlay, -relief),
       }
     }
+    const dial = ({ side, rib: ribbed }: { side: DialSide; rib: boolean }) => {
+      const shape = dialBody(side === 0 ? STRAIGHT_RINGS : DIAL_RINGS, ribbed)
+      return withDigits(side < 0 ? own(shape.mirror([0, 0, 1])) : shape, side)
+    }
     const scaled = (solid: Manifold) => (scale === 1 ? solid : own(solid.scale(scale)))
     const platesInThird = config.plateFilament === 3
-
-    if (config.part) {
-      const index = config.dial ?? 0
-      if (config.part === 'dial' && !dials[index]) throw new Error(`The counter has no dial ${index + 1}`)
-      const { body, colour, printed } =
-        config.part === 'axle'
-          ? { body: axle, colour: undefined, printed: asBuilt }
-          : config.part === 'dial'
-            ? // Each dial prints with its rib on top, so a leaning dial stands on its narrow end and its faces lean out no more than their draft.
-              { ...dial(dials[index]), printed: dials[index].side < 0 ? asBuilt : upsideDown }
-            : { ...plates[config.part], printed: asBuilt }
+    /** Lays one part flat on the plate, centred, as it prints. */
+    const laidFlat = (body: Manifold, colour: Manifold | undefined, printed: Mat4) => {
       const laid = own(body.transform(printed))
       const { min, max } = laid.boundingBox()
       const shiftTo: Vec3 = [-(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2, -min[2]]
       return buildResult(scaled(own(laid.translate(shiftTo))), colour && scaled(own(own(colour.transform(printed)).translate(shiftTo))))
+    }
+
+    function stack(): BuildResult {
+      const [diameter, thickness, magnetClearance, depthClearance, detent, socketPlay, dimplePlay] = [
+        config.magnets.diameter,
+        config.magnets.thickness,
+        config.magnets.clearance,
+        config.magnets.depthClearance,
+        config.detent,
+        SOCKET_PLAY,
+        DIMPLE_PLAY,
+      ].map((distance) => distance / scale)
+      const pocketRadius = (diameter + magnetClearance) / 2
+      const pocketDepth = thickness + depthClearance
+      const bossTop = pocketRadius + BOSS_WALL
+      const bossFoot = bossTop + BOSS
+      const socketDepth = BOSS + socketPlay
+      const socketMouth = bossFoot + socketPlay
+      /** Each bump is a cap of this sphere, and each dimple a 45° cone that clears it by the play. */
+      const sphere = (BUMP_RADIUS ** 2 + detent ** 2) / (2 * detent)
+      const dimpleDepth = detent - sphere + (sphere + dimplePlay) * Math.SQRT2
+      const detentRing = Math.max(DETENT_RING + shift, socketMouth + dimpleDepth + STACK_WALL)
+      const apothem = STRAIGHT_RINGS[0][1]
+      if (DIAL_BODY + BOSS - socketDepth - 2 * pocketDepth < STACK_WALL)
+        throw new Error('The magnets are too thick for the dials — use thinner magnets or a larger counter')
+      // The digits sit higher up the faces than the shallow dimples reach, so only the end's flat bounds them.
+      if (detentRing + dimpleDepth + STACK_WALL > apothem + shift - STACK_CHAMFER)
+        throw new Error('The magnets are too wide for the dials — use smaller magnets or a larger counter')
+
+      const cone = (from: number, to: number, low: number, high: number) =>
+        own(own(Manifold.cylinder(to - from, low, high, segmentsFor(2 * Math.max(low, high), 24))).translate([0, 0, from]))
+      const bump = own(
+        own(own(Manifold.sphere(sphere, segmentsFor(2 * sphere, 24))).translate([0, 0, detent - sphere])).intersect(
+          cone(-OVERCUT, detent + OVERCUT, BUMP_RADIUS + 0.5, BUMP_RADIUS + 0.5),
+        ),
+      )
+      const dimple = cone(-OVERCUT, dimpleDepth, dimpleDepth + OVERCUT, 0)
+      const around = (solid: Manifold, angles: number[], z: number) =>
+        angles.map((angle) => own(solid.translate([...polar(detentRing, angle), z])))
+      /** A body from `bottom` to `top` along Z, given its boss and bumps above `top` and its socket and dimples above `bottom`, at `angles`. */
+      const coupled = (body: Manifold, bottom: number, top: number, angles: number[]) => {
+        const adds = [cone(top - OVERCUT, top + BOSS, bossFoot + OVERCUT, bossTop), ...around(bump, angles, top)]
+        const cuts = [
+          cone(top + BOSS - pocketDepth, top + BOSS + OVERCUT, pocketRadius, pocketRadius),
+          cone(bottom - OVERCUT, bottom + socketDepth, socketMouth + OVERCUT, bossTop),
+          cone(bottom + socketDepth - OVERCUT, bottom + socketDepth + pocketDepth, pocketRadius, pocketRadius),
+          ...around(dimple, angles, bottom),
+        ]
+        return own(own(Manifold.union([body, ...adds])).subtract(own(Manifold.union(cuts))))
+      }
+      const faceAngles = (from: number) => Array.from({ length: config.faces }, (_face, i) => from + i * pitch)
+
+      /** A straight dial, chamfered at both ends, with a bump in the middle of each face so a number rests under the mark. */
+      const [bottom, top] = [DIAL_RINGS[0][0], DIAL_RINGS[2][0]]
+      const stackDial = () =>
+        withDigits(
+          coupled(
+            own(
+              Manifold.hull(
+                (
+                  [
+                    [bottom, apothem - STACK_CHAMFER],
+                    [bottom + STACK_CHAMFER, apothem],
+                    [top - STACK_CHAMFER, apothem],
+                    [top, apothem - STACK_CHAMFER],
+                  ] as [number, number][]
+                ).flatMap(ring),
+              ),
+            ),
+            bottom,
+            top,
+            faceAngles(FIRST_FACE),
+          ),
+          0,
+        )
+      /** The stand: a plate's outline one dial thick, with a bump under its mark. */
+      const stand = () => {
+        const body = coupled(prism(union([disc, feet]), -DIAL_BODY / 2, DIAL_BODY / 2), -DIAL_BODY / 2, DIAL_BODY / 2, faceAngles(180))
+        const mark = markOutline && prism(markOutline, -DIAL_BODY / 2, DIAL_BODY / 2)
+        if (!mark) return { body, colour: undefined }
+        return coloured ? { body, colour: mark } : { body: own(Manifold.union([body, mark])), colour: undefined }
+      }
+
+      if (config.part) {
+        const index = config.dial ?? 0
+        if (config.part !== 'stand' && config.part !== 'dial') throw new Error('A stacked counter has no axle or plates')
+        if (config.part === 'dial' && index >= config.dials) throw new Error(`The counter has no dial ${index + 1}`)
+        const { body, colour } = config.part === 'stand' ? stand() : stackDial()
+        return laidFlat(body, colour, asBuilt)
+      }
+
+      const { pieces } = stackArrangement({ ...config, exploded: config.exploded ?? false })
+      const bodies: Manifold[] = []
+      const colours: Manifold[] = []
+      const thirds: Manifold[] = []
+      const built = { stand: stand(), dial: stackDial() }
+      const turn = dialTurn(config)
+      for (const { dial: index, left } of pieces) {
+        const { body, colour } = index === undefined ? built.stand : built.dial
+        const at = index === undefined ? alongAxle(left + DIAL_BODY / 2, tip) : alongAxle(left - bottom, tip)
+        const placed = (solid: Manifold) => own((index === undefined ? solid : own(solid.rotate([0, 0, turn]))).transform(at))
+        ;(index === undefined && platesInThird ? thirds : bodies).push(placed(body))
+        if (colour) colours.push(placed(colour))
+      }
+      return buildResult(
+        scaled(own(Manifold.union(bodies))),
+        colours.length > 0 ? scaled(own(Manifold.union(colours))) : undefined,
+        thirds.length > 0 ? scaled(own(Manifold.union(thirds))) : undefined,
+      )
+    }
+    if (config.build === 'stack') return stack()
+
+    if (config.part) {
+      if (config.part === 'stand') throw new Error('Only a stacked counter has a stand')
+      const index = config.dial ?? 0
+      if (config.part === 'dial' && !dials[index]) throw new Error(`The counter has no dial ${index + 1}`)
+      const { body, colour, printed } =
+        config.part === 'axle'
+          ? { body: axle(), colour: undefined, printed: asBuilt }
+          : config.part === 'dial'
+            ? // Each dial prints with its rib on top, so a leaning dial stands on its narrow end and its faces lean out no more than their draft.
+              { ...dial(dials[index]), printed: dials[index].side < 0 ? asBuilt : upsideDown }
+            : { ...plates()[config.part], printed: asBuilt }
+      return laidFlat(body, colour, printed)
     }
 
     const exploded = config.exploded ?? false
@@ -626,11 +798,12 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
       solid && own((turn ? turned(solid) : solid).transform(transform))
     const leftAt = alongAxle(centring - span / 2 - PLATE / 2 - (exploded ? leftPlateShift : 0), tip)
     const rightAt = reversed(centring + span / 2 + PLATE / 2 + (exploded ? rightPlateShift : 0), tip)
-    const bodies: Manifold[] = [own(axle.transform(alongAxle(centring, tip)))]
+    const bodies: Manifold[] = [own(axle().transform(alongAxle(centring, tip)))]
     const colours: (Manifold | undefined)[] = []
     const thirds: Manifold[] = []
-    const leftPlate = [atPlace(plates.left.body, leftAt)!, atPlace(plates.left.colour, leftAt)] as const
-    const rightPlate = [atPlace(plates.right.body, rightAt)!, atPlace(plates.right.colour, rightAt)] as const
+    const { left, right } = plates()
+    const leftPlate = [atPlace(left.body, leftAt)!, atPlace(left.colour, leftAt)] as const
+    const rightPlate = [atPlace(right.body, rightAt)!, atPlace(right.colour, rightAt)] as const
     ;(platesInThird ? thirds : bodies).push(leftPlate[0], rightPlate[0])
     colours.push(leftPlate[1], rightPlate[1])
     for (const placement of dials) {

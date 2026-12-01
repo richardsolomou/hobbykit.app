@@ -305,8 +305,10 @@ export interface TokenConfig {
   segments: number
 }
 
-/** Each part of a counter, laid flat for printing on its own: the axle, a plate at each end, or one of the dials. */
-export type CounterPart = 'axle' | 'left' | 'right' | 'dial'
+/** Each part of a counter, laid flat for printing on its own: the axle, a plate at each end, the stand, or one of the dials. */
+export type CounterPart = 'axle' | 'left' | 'right' | 'stand' | 'dial'
+/** Dials clicking round an axle pressed into two end plates, or a magnetic stack of dials and a stand that click against each other. */
+export type CounterBuild = 'axle' | 'stack'
 /** Engraved and filled with the second filament under the engraving, engraved for paint, or raised in the second filament. */
 export type CounterDigits = 'inlaid' | 'engraved' | 'raised'
 /** What marks the top row on each plate: a raised bar, a pointer, or nothing. */
@@ -324,6 +326,7 @@ export interface CounterPlateFace {
 
 export interface CounterConfig {
   kind: 'counter'
+  build: CounterBuild
   /** Across a ten-numbered dial's flats at its widest; the whole counter scales with it. */
   size: number
   dials: number
@@ -351,12 +354,18 @@ export interface CounterConfig {
   click: number
   /** A 45° chamfer this deep on the axle's ends, and to match on each socket's mouth and boss, to start the press fit. */
   leadIn: number
+  /** In a stack, how many dials stand left of the stand. */
+  stand: number
+  /** In a stack, how tall each bump stands that clicks into a neighbour's dimple. */
+  detent: number
+  /** In a stack, the magnets in each piece's boss and socket: the workspace's shared size. */
+  magnets: Pick<BaseConfig['magnets'], 'diameter' | 'thickness' | 'clearance' | 'depthClearance'>
   segments: number
   /** Export-only: build one part flat on the plate instead of the assembly. */
   part?: CounterPart
   /** Export-only, with the dial part: which dial, from the left. */
   dial?: number
-  /** Preview-only: spread the dials and plates along the axle. */
+  /** Preview-only: spread the dials and plates, or the stack's pieces, along the axle. */
   exploded?: boolean
 }
 
