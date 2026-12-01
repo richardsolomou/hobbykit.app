@@ -104,14 +104,11 @@ export function designProperties(config: PartConfig): DesignProperties {
       return {
         size: config.size,
         digits: config.digits,
-        dials: config.dials,
         faces: config.faces,
         first: config.first,
         count_down: config.countDown,
         mark: config.mark,
-        plate_filament: config.plateFilament,
-        plate_text: Boolean(config.left.text.trim() || config.right.text.trim()),
-        plate_image: Boolean(config.left.image || config.right.image),
+        pointer_filament: config.pointerFilament,
       }
     default: {
       const { width, length } = footprint(config)

@@ -94,15 +94,15 @@ export function useExport({ model, config, name, filaments, width, length, batch
     ]
   }
 
-  const buildCounterParts = (counter: CounterConfig) =>
+  /** The drums, the pointer and the tiles: one plate of tiles for STL, and each tile an object of its own in a 3MF, so a failed one reprints alone. */
+  const buildCounterParts = (counter: CounterConfig, tiles: 'each' | 'plate') =>
     Promise.all(
-      counterParts(counter).map(async ({ part, name: partName, dial, filament, settings }): Promise<ExportPart> => {
-        const mesh = await buildMesh(forExport({ ...counter, part, dial }))
+      counterParts(counter, tiles).map(async ({ part, name: partName, drum, tile, filament }): Promise<ExportPart> => {
+        const mesh = await buildMesh(forExport({ ...counter, part, drum, tile }))
         return {
           mesh: asMeshLike(mesh),
           name: `${name}-${partName}`,
           ...(filament ? { filament } : {}),
-          ...(settings ? { settings } : {}),
           ...(mesh.inserts ? { secondFilament: { mesh: asMeshLike(mesh.inserts), name: `${name}-${partName}-marks` } } : {}),
         }
       }),
@@ -129,7 +129,7 @@ export function useExport({ model, config, name, filaments, width, length, batch
         return
       }
       if (config.kind === 'counter') {
-        const parts = await buildCounterParts(config)
+        const parts = await buildCounterParts(config, 'plate')
         downloadZip(
           name,
           parts.flatMap(({ mesh, name: partName, secondFilament }) => [
@@ -175,7 +175,7 @@ export function useExport({ model, config, name, filaments, width, length, batch
       }
       if (config.kind === 'counter') {
         // Every part on one plate.
-        const parts = await buildCounterParts(config)
+        const parts = await buildCounterParts(config, 'each')
         const plates = packPlates(
           parts.map(({ mesh }) => mesh),
           parts.map(() => 1),

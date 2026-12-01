@@ -1,15 +1,34 @@
 # Dial counter generator
 
-Print a dial counter, or life counter, that tracks life totals, wounds, victory points, or anything else. By default it has two ten-sided dials, tens on the left and units on the right, counting 00 to 99, that click from count to count with no magnets or other hardware. The count is the top row, between the marks on the two end plates.
+Print a dial counter, or life counter, that tracks life totals, wounds, victory points, or anything else. By default it has two ten-sided drums counting 00 to 99, tens on the left and units on the right, with a thin pointer between them. Each drum stands on the table on one flat, and the count is the row of numbers on top, marked by the pointer.
 
-It is an axle, two end plates and the dials. Each dial clicks on a spring arm inside it, whose round tip drops between the ridges of the axle. To put it together, press the axle into one plate, slide the dials on with the rib on each outer dial's wider end facing out, and press the other plate on. The plates' sockets are the axle's own shape, so it presses in tight and cannot turn.
+Roll a drum onto its next flat to count. It clicks from number to number and stays where you leave it.
 
-Choose one to four dials and how many numbers each carries, from 6 to 20, starting from any number: one dial from 1 to 16, say, or three dials counting 000 to 999. More numbers make a bigger dial. Count down puts the numbers the other way round, so rolling a dial forwards takes one off.
+## How it fits together
 
-Size scales the whole counter, measured across a dial's flats; the default is 34.95mm, which makes the counter about 28mm wide and 37mm tall. The fits stay the same at every size.
+A magnet sits flush on the axis in each drum's inner end and in each side of the pointer, four in all. The magnets pull each drum onto the pointer. A ring of small cone pips on the drum's end, one under each face, sits in matching cone dimples in the pointer. The cones centre the drum and hold it a fraction of a millimetre off the pointer, and turning the drum lifts the pips out of their dimples against the magnets, which is the click. Nothing else stands out of either end.
 
-The digits are inlaid by default: engraved into the dials and filled underneath with the second filament, which also prints each plate's mark over the top row. Engraved for paint leaves the digits empty and prints everything in one filament. Raised stands the digits on the faces in the second filament. With advanced settings shown you can set how deep the digits go, or how tall raised ones stand, and how deep the inlay is. The top-row mark can be a bar, a pointer or nothing. Each plate's outer face can carry text and an uploaded image, inlaid flush in the second colour; it prints on the build plate, so the colour changes only for its first layers. The plates can print in a third filament of their own. In the 3MF, set up for a two-nozzle Bambu Lab X2D, every part sits on one plate with its colour already assigned.
+Click sets how far a drum lifts as it turns: raise it if the drums turn too easily, and lower it if they are hard to turn. Clearance is the gap between a drum and the pointer while the pips are seated.
 
-The fit settings are advanced too. Axle press fit opens the plates' sockets, which are otherwise exactly the axle's size: raise it if the axle will not go in. Dial play is the gap between each dial and the axle. Click moves each spring arm's tip further into the axle's ridges: raise it if the dials turn too easily, and lower it if they are hard to turn. Lead-in chamfers the ends of the axle and the mouths of the sockets so the press fit starts more easily. The 3MF tells Bambu Studio to keep the axle's first layer from spreading, since that end presses into a plate.
+The magnets are the size every generator shares, 5×2mm by default; change them under Magnets on any page. Glue them so each drum pulls on the pointer: stacked on top of each other, they all face the same way.
 
-Every part prints without supports: the axle on its end, the plates flat, and each dial with its rib up. Pick the colours from the swatches at the top of the page: they apply to every generator, are saved in your browser, and go into the 3MF.
+## Numbers
+
+Each drum carries 6 to 20 numbers, always an even number so it has a flat on top to read and one underneath to stand on, starting from any number: two life totals from 1 to 20, say, or 00 to 99 with ten on each. More numbers make a bigger drum. Count down puts the numbers the other way round, so rolling a drum forwards takes one off.
+
+Size measures a ten-numbered drum across its flats; the default is 34.95mm. The fits and magnets stay the same at every size. Drum width, with advanced settings shown, sets how long each drum is along the axis.
+
+## Digits
+
+- **Inlaid**, the default, prints in place on a printer with an AMS or two nozzles: the numbers are engraved into the drums and filled underneath with the second filament as they print.
+- **Press-in tiles** print the drums in one filament. Each number is raised in the second filament on a tile you press into a pocket in its face, which keeps filament changes to the tiles. Raise the tile clearance if tiles will not go in, and lower it or add a drop of glue if they fall out.
+- **Engraved for paint** prints everything in one filament.
+- **Raised** stands the numbers on the faces in the second filament.
+
+With advanced settings shown you can set how deep the digits go, or how tall raised ones stand, and how deep the inlay is.
+
+The pointer carries an arrow at each neighbouring drum, a bar, or no mark, in the same style as the digits, and can print in a third filament of its own.
+
+## Printing
+
+Every part prints without supports. Each drum lies on its outer end, so its pips and magnet pocket face up, and the pointer lies on its side. The only bridges are the roofs of the magnet pockets that open onto the plate. Pick the colours from the swatches at the top of the page: they apply to every generator, are saved in your browser, and go into the 3MF, set up for a two-nozzle Bambu Lab X2D, with every part on one plate and its colour already assigned. With press-in tiles, every tile is its own object in the 3MF, named by its drum and number, so you can delete the rest to reprint a few.

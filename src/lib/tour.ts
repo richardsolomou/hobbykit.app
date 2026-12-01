@@ -60,8 +60,10 @@ const SECTIONS: Record<Generator, [title: string, description: string][]> = {
     ['Relief', 'Raise the artwork in a second colour, or engrave it so tokens stack.'],
   ],
   counter: [
-    ['Size', 'Scale the whole counter, keeping its fits the same.'],
-    ['Digits', 'Inlay the digits in a second colour, engrave them for paint, or raise them.'],
+    ['Size', 'Set how large the drums are; the numbers grow with them.'],
+    ['Numbers', 'Pick what each drum counts: how many numbers, where they start, and which way they run.'],
+    ['Digits', 'Print the numbers in place in a second colour, on press-in tiles, or engraved for paint.'],
+    ['Magnets', 'The magnets that pull each drum onto the pointer, shared with every generator.'],
   ],
 }
 

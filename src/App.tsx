@@ -146,17 +146,6 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
   useEffect(() => {
     if (sharedLink) posthog.capture('share_link_opened', { kind: 'base' in sharedLink ? 'base' : 'setup', generator: opened.model })
   }, [sharedLink, opened])
-  const [plateImageError, setPlateImageError] = useState<{ side: 'left' | 'right'; message: string }>()
-  const addPlateImage = async (side: 'left' | 'right', file: File) => {
-    setPlateImageError(undefined)
-    try {
-      const image = await loadTokenImage(file)
-      posthog.capture('counter_image_added', { side, width: image.width, height: image.height, type: file.type })
-      setWorkspace((current) => ({ ...current, counter: { ...current.counter, [side]: { ...current.counter[side], image } } }))
-    } catch (failure) {
-      setPlateImageError({ side, message: failure instanceof Error ? failure.message : String(failure) })
-    }
-  }
   const dropTokenImage = useEffectEvent((file: File) => void addTokenImage(file))
   useEffect(() => {
     if (model !== 'token') return
@@ -437,7 +426,7 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
   const resetSharedSettings: ResetAction = {
     label: 'shared settings',
     description:
-      'Magnet size and fit, pocket layout, magnet counts, wall thickness, magnet boss wall and the labels toggle return to their defaults on bases, holders and spray trays.',
+      'Magnet size and fit, pocket layout, magnet counts, wall thickness, magnet boss wall and the labels toggle return to their defaults on bases, holders, spray trays and counters.',
     onReset: () => {
       posthog.capture('settings_reset', { scope: 'shared' })
       setWorkspace(resetShared)
@@ -501,9 +490,9 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
         counter={counter}
         setCounter={setCounter}
         filaments={workspace.filaments}
-        addPlateImage={addPlateImage}
-        plateImageError={plateImageError}
-        resets={[resetPart(false)]}
+        setSharedMagnets={setSharedMagnets}
+        maxSharedMagnetThickness={maxSharedMagnetThickness}
+        resets={[resetPart(true), resetSharedSettings]}
       />
     ) : (
       <TokenPanel

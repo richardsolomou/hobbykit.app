@@ -25,15 +25,8 @@ function linkFor(page: string, workspace: WorkspaceState, part: GeneratorSetting
 /** `page` is the generator's address without a hash; the setup travels in the hash so no server ever sees it. */
 export function shareLink(page: string, workspace: WorkspaceState, part: GeneratorSettings): { url: string; imageOmitted: boolean } {
   const url = linkFor(page, workspace, part)
-  const withoutImages = {
-    ...workspace,
-    token: { ...workspace.token, image: null },
-    counter: { ...workspace.counter, left: { ...workspace.counter.left, image: null }, right: { ...workspace.counter.right, image: null } },
-  }
-  const images =
-    part === 'token' ? [workspace.token.image] : part === 'counter' ? [workspace.counter.left.image, workspace.counter.right.image] : []
-  if (url.length <= MAX_SHARE_URL_LENGTH || images.every((image) => image === null)) return { url, imageOmitted: false }
-  return { url: linkFor(page, withoutImages, part), imageOmitted: true }
+  if (url.length <= MAX_SHARE_URL_LENGTH || part !== 'token' || workspace.token.image === null) return { url, imageOmitted: false }
+  return { url: linkFor(page, { ...workspace, token: { ...workspace.token, image: null } }, part), imageOmitted: true }
 }
 
 /** Decodes a share hash into an unvalidated setup, or undefined for any other or unreadable hash. */

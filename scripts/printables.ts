@@ -107,11 +107,11 @@ for (const text of ['Objective', 'Battle shocked']) {
   write('token', `${tokenName(config)}-text`, inserts)
 }
 
-// The two set counters the listings offer: 00 to 99 on two dials, and 1 to 16 on one.
-for (const changes of [{}, { dials: 1, faces: 16, first: 1 }]) {
+// The two set counters the listings offer: 00 to 99, and two life totals of 1 to 20 counting down.
+for (const changes of [{}, { faces: 20, first: 1, countDown: true }]) {
   const counter = { ...defaultCounterConfig(), ...changes }
-  for (const { part, name, dial } of counterParts(counter)) {
-    const { mesh, inserts } = buildCounter(wasm, forExport({ ...counter, part, dial }), font)
+  for (const { part, name, drum } of counterParts(counter)) {
+    const { mesh, inserts } = buildCounter(wasm, forExport({ ...counter, part, drum }))
     write('counter', `${counterName(counter)}-${name}`, mesh)
     if (inserts) write('counter', `${counterName(counter)}-${name}-colour`, inserts)
   }

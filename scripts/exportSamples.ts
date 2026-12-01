@@ -60,8 +60,8 @@ if (family === 'rack') {
 
 if (family === 'counter') {
   const config = defaultCounterConfig()
-  for (const { part, name, dial } of counterParts(config)) {
-    const { mesh, inserts, stats } = buildCounter(wasm, forExport({ ...config, part, dial }), font)
+  for (const { part, name, drum } of counterParts(config)) {
+    const { mesh, inserts, stats } = buildCounter(wasm, forExport({ ...config, part, drum }))
     const filename = `${counterName(config)}-${name}.stl`
     writeFileSync(join(outDir, filename), toStl(mesh, filename))
     if (inserts) writeFileSync(join(outDir, `${counterName(config)}-${name}-colour.stl`), toStl(inserts, filename))

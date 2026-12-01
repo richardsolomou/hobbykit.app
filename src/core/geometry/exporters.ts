@@ -60,8 +60,6 @@ export interface ExportPart {
   filament?: 2 | 3
   secondFilament?: { mesh: MeshLike; name: string }
   thirdFilament?: { mesh: MeshLike; name: string }
-  /** Bambu Studio settings for this object alone, by their project keys. */
-  settings?: Record<string, string>
 }
 
 /** Each filament takes the nozzle it would in a typical project: the body on one, the colours on the other, so the two rarely need a swap. */
@@ -289,10 +287,7 @@ export function needsBrim(part: ExportPart): boolean {
 }
 
 const objectSettings = (part: ExportPart) =>
-  Object.entries({
-    ...(needsBrim(part) ? { brim_type: 'outer_only', brim_width: String(BRIM_WIDTH) } : {}),
-    ...part.settings,
-  })
+  Object.entries(needsBrim(part) ? { brim_type: 'outer_only', brim_width: String(BRIM_WIDTH) } : {})
     .map(([key, value]) => `<metadata key="${key}" value="${value}"/>`)
     .join('')
 
