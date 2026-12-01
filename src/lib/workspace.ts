@@ -274,7 +274,7 @@ export function loadWorkspace(storage: SettingsStorage): WorkspaceState {
 }
 
 const PARTS: readonly GeneratorSettings[] = ['base', 'holder', 'paintingTray', 'paintRack', 'stem', 'token', 'counter']
-const PARTS_USING_SHARED = new Set<GeneratorSettings>(['base', 'holder', 'paintingTray'])
+const PARTS_USING_SHARED = new Set<GeneratorSettings>(['base', 'holder', 'paintingTray', 'counter'])
 
 /**
  * One generator's settings and the shared settings that shape it, as a share link carries them.

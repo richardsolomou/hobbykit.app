@@ -255,7 +255,8 @@ describe('workspace state', () => {
     delete counter.stand
     delete counter.detent
     delete counter.magnets
-    const storage = { getItem: () => JSON.stringify({ version: 30, workspace: { ...saved, counter } }), setItem: () => undefined }
+    const storage = memoryStorage()
+    storage.setItem('mini-bases.workspace', JSON.stringify({ version: 30, workspace: { ...saved, counter } }))
 
     expect(loadWorkspace(storage).counter).toMatchObject({ build: 'axle', dials: 3, faces: 12, first: 1 })
   })

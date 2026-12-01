@@ -409,13 +409,13 @@ function solidAt(mesh: Mesh, z: number, radius?: number) {
 }
 
 /** How much of a dial stacked on a copy of itself, turned `turn` degrees about its axis, reaches into that copy. */
-function stackedOnItself(mesh: Mesh, turn: number) {
+function stackedOnItself(mesh: Mesh, turn: number, size = 34.95) {
   return withOwner((own) => {
     const dial = own(new wasm.Manifold(mesh))
     const { min, max } = dial.boundingBox()
     const centre: [number, number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, 0]
     /** The end the next dial seats on: where the dial's own outline stops, below its boss and bumps. */
-    const end = 9.5
+    const end = 9.5 * (size / 34.95)
     const next = own(
       own(
         own(own(dial.translate(centre.map((value) => -value) as [number, number, number])).rotate([0, 0, turn])).translate(centre),
@@ -503,6 +503,42 @@ describe('buildCounter as a stack', () => {
     const { mesh } = stackPart('dial')
 
     expect([stackedOnItself(mesh, 0) < 1e-3, stackedOnItself(mesh, 36) < 1e-3, stackedOnItself(mesh, 18) > 0.1]).toEqual([true, true, true])
+  })
+
+  it('holds each number centred at the lowest click on the largest dials', () => {
+    const { mesh } = stackPart('dial', { size: MAX_COUNTER_SIZE, detent: lowest('detent') })
+
+    expect([stackedOnItself(mesh, 0, MAX_COUNTER_SIZE) < 1e-3, stackedOnItself(mesh, 2, MAX_COUNTER_SIZE) > 1e-3]).toEqual([true, true])
+  })
+
+  it.each([6, 8, 10])('keeps a dial of %s numbers clear of the table all the way round', (faces) => {
+    const changes = { faces, first: 1 }
+    /** The axis is the middle of the last piece's boss, which reaches furthest along it. */
+    const axisHeight = withOwner((own) => {
+      const assembled = own(new wasm.Manifold(build(stacked(changes)).mesh))
+      const { max } = assembled.boundingBox()
+      const { min: low, max: high } = own(assembled.trimByPlane([1, 0, 0], max[0] - 0.01)).boundingBox()
+      return (low[2] + high[2]) / 2
+    })
+    const dial = vertices(stackPart('dial', changes).mesh)
+    const { min, max } = bounds(stackPart('dial', changes).mesh)
+    const sweep = Math.max(...dial.map(([x, y]) => Math.hypot(x - (min[0] + max[0]) / 2, y - (min[1] + max[1]) / 2)))
+
+    expect(axisHeight).toBeGreaterThan(sweep)
+  })
+
+  it('refuses dimples that would cut into the digits', () => {
+    const changes: Partial<CounterConfig> = {
+      size: MIN_COUNTER_SIZE,
+      faces: 6,
+      first: 88,
+      detent: highest('detent'),
+      relief: highest('relief'),
+      inlay: highest('inlay'),
+      magnets: { diameter: 7, thickness: 2, clearance: 0.2, depthClearance: 0.1 },
+    }
+
+    expect(() => stackPart('dial', changes)).toThrow('too wide')
   })
 
   it.each([2, 3])('holds %smm magnets flush with the boss and the socket floor', (thickness) => {

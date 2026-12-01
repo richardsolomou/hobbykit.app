@@ -162,8 +162,8 @@ export const maximumCounterRelief = (config: Pick<CounterConfig, 'size' | 'digit
       )
     : COUNTER_RANGES.relief[1]
 
-/** The stand's disc, round the corners of the dials it carries. */
-const standRadius = (faces: number) => faceGeometry(faces).corner(STACK_APOTHEM) + STAND_MARGIN
+/** The stand's disc, round everything the dials it carries reach as they turn. */
+const standRadius = (config: ReachConfig) => dialReach(config).sweep + STAND_MARGIN
 /** The mark stands this far past whatever disc it marks. */
 const MARK_REACH = MARK_RADIUS - PLATE_RADIUS
 
@@ -283,11 +283,17 @@ function dialReach(config: ReachConfig) {
     across: Math.max(...turned.map(([, y]) => Math.abs(y))),
     up: Math.max(...turned.map(([x]) => -x)),
     down: Math.max(...turned.map(([x]) => x)),
+    /** How far it reaches at any turn, which is what passes over the table as it turns. */
+    sweep: Math.max(...points.map(([x, y]) => Math.hypot(x, y))),
   }
 }
 
 /** Where the counter stands: the feet's tips, far enough out that no dial reaches the table. */
-const footTip = (config: ReachConfig) => Math.max(FOOT_TIP + faceGeometry(config.faces).shift, dialReach(config).down + TABLE_CLEARANCE)
+const footTip = (config: ReachConfig) => {
+  const reach = dialReach(config)
+  // A stacked dial turns against a stand that stays put, so it has to clear the table all the way round.
+  return Math.max(FOOT_TIP + faceGeometry(config.faces).shift, (config.build === 'stack' ? reach.sweep : reach.down) + TABLE_CLEARANCE)
+}
 
 /**
  * Between the plates' inner faces, and each dial's position: its left end, which way its narrow end points, and
@@ -410,7 +416,7 @@ export function counterLayout(config: Pick<CounterConfig, 'size' | 'exploded' | 
   const scale = counterScale(config)
   const reach = dialReach(config)
   const { shift } = faceGeometry(config.faces)
-  const disc = config.build === 'stack' ? standRadius(config.faces) : PLATE_RADIUS + shift
+  const disc = config.build === 'stack' ? standRadius(config) : PLATE_RADIUS + shift
   const height = scale * (footTip(config) + Math.max(config.mark === 'none' ? 0 : disc + MARK_REACH, disc, reach.up))
   if (config.build === 'stack') {
     return { width: scale * stackArrangement(config).length, length: scale * 2 * Math.max(reach.across, disc), height, minZ: 0 }
@@ -451,7 +457,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
   return withOwner((own) => {
     if (config.size < MIN_COUNTER_SIZE - 1e-6) throw new Error('The dials are too small for their spring arms — enlarge them')
     if (config.build === 'axle' && config.dialClearance <= 0) throw new Error('The dials need clearance to turn')
-    if (config.relief > maximumCounterRelief(config) + 1e-6) throw new Error('Raised digits would stand past the plates — lower them')
+    if (config.relief > maximumCounterRelief(config) + 1e-6) throw new Error('Raised digits would stand past the marks — lower them')
     if (config.dial !== undefined && !(Number.isInteger(config.dial) && config.dial >= 0 && config.dial < config.dials))
       throw new Error(`The counter has no dial ${config.dial + 1}`)
     if (config.build === 'stack' && !(Number.isInteger(config.stand) && config.stand >= 0 && config.stand <= config.dials))
@@ -701,13 +707,25 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
       const socketMouth = bossFoot + socketPlay
       /** Each bump is a cap of this sphere, and each dimple a 45° cone that clears it by the play. */
       const sphere = (BUMP_RADIUS ** 2 + detent ** 2) / (2 * detent)
-      const dimpleDepth = detent - sphere + (sphere + dimplePlay) * Math.SQRT2
+      // The dimple's 45° cone clears the cap by the play where the cap is steepest: its 45° point, or its rim when
+      // that point lies below the end.
+      const dimpleDepth =
+        detent - sphere + sphere * Math.SQRT1_2 >= 0
+          ? detent - sphere + (sphere + dimplePlay) * Math.SQRT2
+          : BUMP_RADIUS + dimplePlay * Math.SQRT2
       const detentRing = Math.max(DETENT_RING + shift, socketMouth + dimpleDepth + STACK_WALL)
       const apothem = STACK_APOTHEM
+      /** A dial's socket end and its boss end, along Z. */
+      const [bottom, top] = [DIAL_RINGS[0][0], DIAL_RINGS[2][0]]
       if (DIAL_BODY + BOSS - socketDepth - 2 * pocketDepth < STACK_WALL)
         throw new Error('The magnets are too thick for the dials — use thinner magnets or a larger counter')
-      // The digits sit higher up the faces than the shallow dimples reach, so only the end's flat bounds them.
-      if (detentRing + dimpleDepth + STACK_WALL > apothem + shift - STACK_CHAMFER)
+      // Each dimple narrows as it rises, so it has to clear the end's flat at the end and the digits where they begin.
+      const digitDepth = config.digits === 'raised' ? 0 : relief + (config.digits === 'inlaid' ? inlay : 0)
+      const digitsStart = STRAIGHT_MIDDLE + Math.min(...numbers.flatMap(({ rings }) => rings.flat().map(([, v]) => v))) - bottom
+      if (
+        detentRing + dimpleDepth + STACK_WALL > apothem + shift - STACK_CHAMFER ||
+        detentRing + Math.max(0, dimpleDepth - digitsStart) + STACK_WALL > apothem + shift - digitDepth
+      )
         throw new Error('The magnets are too wide for the dials — use smaller magnets or a larger counter')
 
       const cone = (from: number, to: number, low: number, high: number) =>
@@ -732,7 +750,6 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
       const faceAngles = (from: number) => Array.from({ length: config.faces }, (_face, i) => from + i * pitch)
 
       /** A straight dial, chamfered at both ends, with a bump in the middle of each face so a number rests under the mark. */
-      const [bottom, top] = [DIAL_RINGS[0][0], DIAL_RINGS[2][0]]
       const stackDial = () =>
         withDigits(
           coupled(
@@ -760,7 +777,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
        * meet the table, with a bump under its mark.
        */
       const stand = () => {
-        const discRadius = standRadius(config.faces)
+        const discRadius = standRadius(config)
         const table = own(own(CrossSection.square([2 * discRadius + tip, 2 * discRadius])).translate([-2 * discRadius, -discRadius]))
         const outline = own(union([circle(discRadius), feet]).intersect(table))
         const body = coupled(prism(outline, -DIAL_BODY / 2, DIAL_BODY / 2), -DIAL_BODY / 2, DIAL_BODY / 2, faceAngles(180))
