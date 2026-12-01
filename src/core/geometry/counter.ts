@@ -342,7 +342,8 @@ function arrangement({ dials }: Pick<CounterConfig, 'dials'>) {
  * length from the first piece's socket end to the last piece's boss. Exploded, each piece stands clear of its neighbour's boss.
  */
 function stackArrangement({ dials, stand, exploded }: Pick<CounterConfig, 'dials' | 'stand' | 'exploded'>) {
-  const gap = STACK_GAP + (exploded ? BOSS + EXPLODED_GAP : 0)
+  // Exploded, each boss stands clear of the next socket with room either side to see it and its bumps.
+  const gap = STACK_GAP + (exploded ? BOSS + 2 * EXPLODED_GAP : 0)
   const length = (dials + 1) * DIAL_BODY + dials * gap + BOSS
   const pieces = Array.from({ length: dials + 1 }, (_piece, i) => ({
     dial: i === stand ? undefined : i < stand ? i : i - 1,
