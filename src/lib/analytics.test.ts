@@ -102,7 +102,7 @@ describe('designProperties', () => {
   })
 
   it('reports what an axle counter counts and how it looks, never its text', () => {
-    expect(designProperties({ ...workspace.counter, build: 'axle', left: { ...workspace.counter.left, text: 'Life' } })).toEqual({
+    expect(designProperties({ ...workspace.counter, build: 'axle' as const, left: { ...workspace.counter.left, text: 'Life' } })).toEqual({
       build: 'axle',
       size: 34.95,
       digits: 'inlaid',

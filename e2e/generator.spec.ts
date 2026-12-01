@@ -578,7 +578,7 @@ test('builds a matching printable flying stem', async ({ page }) => {
 
 test('builds the dial counter and downloads each part with its colour', async ({ page }) => {
   await visit(page, 'Counters')
-  await expect(tall(page)).toHaveText('36.58')
+  await expect(tall(page)).toHaveText('38.25')
 
   const pending = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download STL' }).click()
@@ -587,21 +587,31 @@ test('builds the dial counter and downloads each part with its colour', async ({
   const path = await saved.path()
   if (!path) throw new Error('download has no local path')
   expect(Object.keys(unzipSync(await readFile(path))).sort()).toEqual([
-    'counter-34.95mm-axle.stl',
     'counter-34.95mm-dial-1-marks.stl',
     'counter-34.95mm-dial-1.stl',
     'counter-34.95mm-dial-2-marks.stl',
     'counter-34.95mm-dial-2.stl',
-    'counter-34.95mm-left-plate-marks.stl',
-    'counter-34.95mm-left-plate.stl',
-    'counter-34.95mm-right-plate-marks.stl',
-    'counter-34.95mm-right-plate.stl',
+    'counter-34.95mm-stand-marks.stl',
+    'counter-34.95mm-stand.stl',
   ])
+})
+
+test('switches the dial counter between a magnetic stack and an axle between plates', async ({ page }) => {
+  await visit(page, 'Counters')
+  await expect(page.getByText('Magnet diameter', { exact: true })).toBeVisible()
+  await expect(page.getByText('Left plate', { exact: true })).toBeHidden()
+
+  const stacked = await triangles(page)
+  await pickChoice(page, 'Build', 'Axle and plates')
+  await rebuilt(page, stacked)
+  await expect(tall(page)).toHaveText('36.58')
+  await expect(page.getByText('Left plate', { exact: true })).toBeVisible()
+  await expect(page.getByText('Magnet diameter', { exact: true })).toBeHidden()
 })
 
 test('scales the dial counter and engraves its digits for paint in one filament', async ({ page }) => {
   await visit(page, 'Counters')
-  await expect(tall(page)).toHaveText('36.58')
+  await expect(tall(page)).toHaveText('38.25')
 
   await pickChoice(page, 'Size', 'Large')
   await expect(footer(page)).toContainText('counter-42mm')
@@ -616,6 +626,7 @@ test('scales the dial counter and engraves its digits for paint in one filament'
 
 test("prints the dial counter digits and marks in the second filament, with the axle's own settings", async ({ page }) => {
   await visit(page, 'Counters')
+  await pickChoice(page, 'Build', 'Axle and plates')
   await expect(tall(page)).toHaveText('36.58')
 
   const pending = page.waitForEvent('download')
@@ -1393,7 +1404,7 @@ test('fits a phone screen with every generator in reach', async ({ page }) => {
   const single = await header()
   await visit(page, 'Counters')
   await page.getByRole('button', { name: 'Dial counter settings' }).click()
-  await pickChoice(page, 'Plate colour', 'Third colour')
+  await pickChoice(page, 'Stand colour', 'Third colour')
   await page.keyboard.press('Escape')
   expect(await header()).toBe(single)
 })
