@@ -44,7 +44,7 @@ export const cases: Case[] = [
     ['stand', 'dial_1'],
     ['dial_1'],
   ),
-  ...custom('three', { dials: 3, stand: 2 }, { dials: 3, stand_after: 2 }, ['stand', 'dial_2'], ['dial_2']),
+  ...custom('three', { dials: 3, stand: 2 }, { dials: 3 }, ['stand', 'dial_2'], ['dial_2']),
   ...custom(
     'four-of-six',
     { dials: 4, stand: 2, faces: 6, first: 1 },
