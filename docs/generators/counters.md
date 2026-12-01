@@ -8,7 +8,7 @@ There are two builds. A magnetic stack, the default, is a row of dials and a sta
 
 Every piece, dial or stand, has a cone boss on its right end and a matching socket on its left, so each piece centres on the next. A magnet sits flush in each boss and in each socket's floor, so a stack of two dials and a stand takes six. A ring of rounded bumps round each boss drops into dimples round the next piece's socket, one per number, so a dial clicks from count to count against its neighbours. Click sets how tall the bumps stand: raise it if the dials turn too easily, and lower it if they are hard to turn.
 
-The magnets are the size every generator shares, 5×2mm by default; change them under Magnets on any page. Glue each one in the same way round, so every piece pulls on the next. Stand moves the stand among the dials: to the left end, the middle, the right end, or between any two dials. Add, remove or reorder dials whenever you like.
+The magnets are the size every generator shares, 5×2mm by default; change them under Magnets on any page. Glue each one in the same way round, so every piece pulls on the next. The stand always sits in the middle, because it is the only piece that touches the table: off the middle the counter would tip onto a dial. With an odd number of dials, Stand picks which side gets the extra one. Add, remove or reorder dials whenever you like, keeping the stand in the middle.
 
 The stand is a little wider than the dials, so they never touch the table, and it stands on a flat. It carries the top-row mark, a bar, a pointer or nothing, and can print in a third filament of its own.
 

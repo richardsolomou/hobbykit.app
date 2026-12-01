@@ -21,6 +21,7 @@ import {
   defaultCounterConfig,
   MAX_COUNTER_SIZE,
   MAX_COUNTER_VALUE,
+  counterStandPlaces,
   maximumCounterMagnetThickness,
   maximumCounterRelief,
   MIN_COUNTER_SIZE,
@@ -42,12 +43,12 @@ const BUILDS = [
   { value: 'stack' as const, label: 'Magnetic stack' },
   { value: 'axle' as const, label: 'Axle and plates' },
 ].map((build) => ({ ...build, picture: COUNTER_BUILD_PICTURES[build.value] }))
-/** One column for each place the stand can take, by the number of dials. */
-const STAND_COLUMNS = [3, 3, 3, 4, 5] as const
-/** The stand sits in the middle until someone moves it. */
-const middle = (dials: number) => Math.floor(dials / 2)
-const standLabel = (stand: number, dials: number) =>
-  stand === 0 ? 'Left' : stand === dials ? 'Right' : 2 * stand === dials ? 'Middle' : `After dial ${stand}`
+/** Where the stand goes among `dials` dials: as near `stand` as the middle allows. */
+const standAmong = (dials: number, stand: number) => {
+  const places = counterStandPlaces({ dials })
+  return Math.min(Math.max(stand, places[0]), places[places.length - 1])
+}
+const standLabel = (stand: number, dials: number) => (stand === 0 ? 'Left' : stand === dials ? 'Right' : `After dial ${stand}`)
 const DIGIT_STYLES = [
   { value: 'inlaid' as const, label: 'Inlaid' },
   { value: 'engraved' as const, label: 'Engraved for paint' },
@@ -84,9 +85,7 @@ export function CounterPanel({
   const range = (key: keyof typeof COUNTER_RANGES) => ({ min: COUNTER_RANGES[key][0], max: COUNTER_RANGES[key][1] })
   const stack = counter.build === 'stack'
   const dialPicture = (dials: number) =>
-    stack
-      ? counterStackPicture(dials, counter.stand === middle(counter.dials) ? middle(dials) : Math.min(counter.stand, dials))
-      : COUNTER_DIAL_PICTURES[dials - 1]
+    stack ? counterStackPicture(dials, standAmong(dials, counter.stand)) : COUNTER_DIAL_PICTURES[dials - 1]
   return (
     <Panel page="counter" resets={resets}>
       <Section title="Build" first>
@@ -133,17 +132,16 @@ export function CounterPanel({
           defaultValue={COUNTER_DEFAULTS.dials}
           columns={4}
           options={[1, 2, 3, 4].map((dials) => ({ value: dials, label: String(dials), picture: dialPicture(dials) }))}
-          onChange={(dials) =>
-            patch({ dials, stand: counter.stand === middle(counter.dials) ? middle(dials) : Math.min(counter.stand, dials) })
-          }
+          onChange={(dials) => patch({ dials })}
         />
-        {stack && (
+        {/* An odd count has two middles; any other has one place for the stand. */}
+        {stack && counterStandPlaces(counter).length > 1 && (
           <PictureChoice
             label="Stand"
             value={counter.stand}
-            defaultValue={middle(counter.dials)}
-            columns={STAND_COLUMNS[counter.dials]}
-            options={Array.from({ length: counter.dials + 1 }, (_stand, stand) => ({
+            defaultValue={standAmong(counter.dials, COUNTER_DEFAULTS.stand)}
+            columns={3}
+            options={counterStandPlaces(counter).map((stand) => ({
               value: stand,
               label: standLabel(stand, counter.dials),
               picture: counterStackPicture(counter.dials, stand),
