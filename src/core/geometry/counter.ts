@@ -736,14 +736,14 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
       const dimple = cone(-OVERCUT, dimpleDepth, dimpleDepth + OVERCUT, 0)
       const around = (solid: Manifold, angles: number[], z: number) =>
         angles.map((angle) => own(solid.translate([...polar(detentRing, angle), z])))
-      /** A body from `bottom` to `top` along Z, given its boss and bumps above `top` and its socket and dimples above `bottom`, at `angles`. */
-      const coupled = (body: Manifold, bottom: number, top: number, angles: number[]) => {
-        const adds = [cone(top - OVERCUT, top + BOSS, bossFoot + OVERCUT, bossTop), ...around(bump, angles, top)]
+      /** A body from `socketEnd` to `bossEnd` along Z, given its boss and bumps above `bossEnd` and its socket and dimples above `socketEnd`, at `angles`. */
+      const coupled = (body: Manifold, socketEnd: number, bossEnd: number, angles: number[]) => {
+        const adds = [cone(bossEnd - OVERCUT, bossEnd + BOSS, bossFoot + OVERCUT, bossTop), ...around(bump, angles, bossEnd)]
         const cuts = [
-          cone(top + BOSS - pocketDepth, top + BOSS + OVERCUT, pocketRadius, pocketRadius),
-          cone(bottom - OVERCUT, bottom + socketDepth, socketMouth + OVERCUT, bossTop),
-          cone(bottom + socketDepth - OVERCUT, bottom + socketDepth + pocketDepth, pocketRadius, pocketRadius),
-          ...around(dimple, angles, bottom),
+          cone(bossEnd + BOSS - pocketDepth, bossEnd + BOSS + OVERCUT, pocketRadius, pocketRadius),
+          cone(socketEnd - OVERCUT, socketEnd + socketDepth, socketMouth + OVERCUT, bossTop),
+          cone(socketEnd + socketDepth - OVERCUT, socketEnd + socketDepth + pocketDepth, pocketRadius, pocketRadius),
+          ...around(dimple, angles, socketEnd),
         ]
         return own(own(Manifold.union([body, ...adds])).subtract(own(Manifold.union(cuts))))
       }
