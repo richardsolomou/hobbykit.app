@@ -102,7 +102,6 @@ export function designProperties(config: PartConfig): DesignProperties {
       }
     case 'counter':
       return {
-        build: config.build,
         size: config.size,
         digits: config.digits,
         dials: config.dials,
@@ -110,14 +109,8 @@ export function designProperties(config: PartConfig): DesignProperties {
         first: config.first,
         count_down: config.countDown,
         mark: config.mark,
-        plate_filament: config.plateFilament,
-        // A stack has no plates to carry artwork, and an axle counter no stand to place.
-        ...(config.build === 'stack'
-          ? { stand: config.stand }
-          : {
-              plate_text: Boolean(config.left.text.trim() || config.right.text.trim()),
-              plate_image: Boolean(config.left.image || config.right.image),
-            }),
+        stand_filament: config.standFilament,
+        stand: config.stand,
       }
     default: {
       const { width, length } = footprint(config)

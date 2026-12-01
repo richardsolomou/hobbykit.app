@@ -146,17 +146,6 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
   useEffect(() => {
     if (sharedLink) posthog.capture('share_link_opened', { kind: 'base' in sharedLink ? 'base' : 'setup', generator: opened.model })
   }, [sharedLink, opened])
-  const [plateImageError, setPlateImageError] = useState<{ side: 'left' | 'right'; message: string }>()
-  const addPlateImage = async (side: 'left' | 'right', file: File) => {
-    setPlateImageError(undefined)
-    try {
-      const image = await loadTokenImage(file)
-      posthog.capture('counter_image_added', { side, width: image.width, height: image.height, type: file.type })
-      setWorkspace((current) => ({ ...current, counter: { ...current.counter, [side]: { ...current.counter[side], image } } }))
-    } catch (failure) {
-      setPlateImageError({ side, message: failure instanceof Error ? failure.message : String(failure) })
-    }
-  }
   const dropTokenImage = useEffectEvent((file: File) => void addTokenImage(file))
   useEffect(() => {
     if (model !== 'token') return
@@ -501,8 +490,6 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
         counter={counter}
         setCounter={setCounter}
         filaments={workspace.filaments}
-        addPlateImage={addPlateImage}
-        plateImageError={plateImageError}
         setSharedMagnets={setSharedMagnets}
         maxSharedMagnetThickness={maxSharedMagnetThickness}
         resets={[resetPart(true), resetSharedSettings]}

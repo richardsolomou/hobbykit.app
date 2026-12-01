@@ -248,17 +248,36 @@ describe('workspace state', () => {
     expect(loadWorkspace(storage).counter).toEqual(saved.counter)
   })
 
-  it('keeps a counter saved before stacks round its axle, with all its settings', () => {
+  it('turns a saved axle counter into a stack that counts and looks the same', () => {
     const saved = defaultWorkspace()
-    const counter = JSON.parse(JSON.stringify({ ...saved.counter, dials: 3, faces: 12, first: 1 }))
-    delete counter.build
-    delete counter.stand
-    delete counter.detent
-    delete counter.magnets
+    const { stand: _stand, detent: _detent, magnets: _magnets, standFilament: _standFilament, ...counted } = saved.counter
+    const axle = {
+      ...counted,
+      dials: 3,
+      faces: 12,
+      first: 1,
+      digits: 'raised',
+      mark: 'pointer',
+      plateFilament: 3,
+      left: { text: 'Life', image: null, threshold: 0.5, invert: false },
+      right: { text: '', image: null, threshold: 0.5, invert: false },
+      pressFit: 0.1,
+      dialClearance: 0.1,
+      click: 0.2,
+      leadIn: 0.4,
+    }
     const storage = memoryStorage()
-    storage.setItem('mini-bases.workspace', JSON.stringify({ version: 30, workspace: { ...saved, counter } }))
+    storage.setItem('mini-bases.workspace', JSON.stringify({ version: 30, workspace: { ...saved, counter: axle } }))
 
-    expect(loadWorkspace(storage).counter).toMatchObject({ build: 'axle', dials: 3, faces: 12, first: 1 })
+    expect(loadWorkspace(storage).counter).toEqual({
+      ...saved.counter,
+      dials: 3,
+      faces: 12,
+      first: 1,
+      digits: 'raised',
+      mark: 'pointer',
+      standFilament: 3,
+    })
   })
 
   it('gives the counter the shared magnet size', () => {

@@ -96,13 +96,12 @@ export function useExport({ model, config, name, filaments, width, length, batch
 
   const buildCounterParts = (counter: CounterConfig) =>
     Promise.all(
-      counterParts(counter).map(async ({ part, name: partName, dial, filament, settings }): Promise<ExportPart> => {
+      counterParts(counter).map(async ({ part, name: partName, dial, filament }): Promise<ExportPart> => {
         const mesh = await buildMesh(forExport({ ...counter, part, dial }))
         return {
           mesh: asMeshLike(mesh),
           name: `${name}-${partName}`,
           ...(filament ? { filament } : {}),
-          ...(settings ? { settings } : {}),
           ...(mesh.inserts ? { secondFilament: { mesh: asMeshLike(mesh.inserts), name: `${name}-${partName}-marks` } } : {}),
         }
       }),

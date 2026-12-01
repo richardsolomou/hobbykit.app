@@ -596,17 +596,13 @@ test('builds the dial counter and downloads each part with its colour', async ({
   ])
 })
 
-test('switches the dial counter between a magnetic stack and an axle between plates', async ({ page }) => {
+test("shows the stack's magnets and only the stand places that keep it upright", async ({ page }) => {
   await visit(page, 'Counters')
   await expect(page.getByText('Magnet diameter', { exact: true })).toBeVisible()
-  await expect(page.getByText('Left plate', { exact: true })).toBeHidden()
+  await expect(page.getByRole('radiogroup', { name: 'Stand', exact: true })).toBeHidden()
 
-  const stacked = await triangles(page)
-  await pickChoice(page, 'Build', 'Axle and plates')
-  await rebuilt(page, stacked)
-  await expect(tall(page)).toHaveText('36.58')
-  await expect(page.getByText('Left plate', { exact: true })).toBeVisible()
-  await expect(page.getByText('Magnet diameter', { exact: true })).toBeHidden()
+  await pickChoice(page, 'Dials', '3')
+  await expect(page.getByRole('radiogroup', { name: 'Stand', exact: true }).getByRole('radio')).toHaveText(['After dial 1', 'After dial 2'])
 })
 
 test('scales the dial counter and engraves its digits for paint in one filament', async ({ page }) => {
@@ -624,10 +620,9 @@ test('scales the dial counter and engraves its digits for paint in one filament'
   expect(Object.keys(unzipSync(await readFile(path))).filter((file) => file.endsWith('-marks.stl'))).toEqual([])
 })
 
-test("prints the dial counter digits and marks in the second filament, with the axle's own settings", async ({ page }) => {
+test('prints the dial counter digits and mark in the second filament', async ({ page }) => {
   await visit(page, 'Counters')
-  await pickChoice(page, 'Build', 'Axle and plates')
-  await expect(tall(page)).toHaveText('36.58')
+  await expect(tall(page)).toHaveText('38.25')
 
   const pending = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download 3MF' }).click()
@@ -635,9 +630,7 @@ test("prints the dial counter digits and marks in the second filament, with the 
   if (!path) throw new Error('download has no local path')
   const settings = new TextDecoder().decode(unzipSync(await readFile(path))['Metadata/model_settings.config'])
   expect(settings).toMatch(/value="counter-34.95mm-dial-1-marks"\/>.*?<metadata key="extruder" value="2"\/>/)
-  expect(settings).toMatch(
-    /value="counter-34.95mm-axle"\/><metadata key="extruder" value="1"\/>(<metadata [^>]*\/>)*<metadata key="elefant_foot_compensation" value="0.3"\/>/,
-  )
+  expect(settings).toMatch(/value="counter-34.95mm-stand-marks"\/>.*?<metadata key="extruder" value="2"\/>/)
 })
 
 test('saves one set of colours and writes them into every 3MF', async ({ page }) => {

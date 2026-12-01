@@ -60,9 +60,6 @@ const patch =
   <K extends GeneratorSettings>(generator: K, changes: Partial<WorkspaceState[K]>) =>
   (w: WorkspaceState) => ({ ...w, [generator]: { ...w[generator], ...changes } })
 
-/** The MakerWorld counter script makes the axle counter, so its listing shows only that. */
-const axleCounter = (changes: Partial<WorkspaceState['counter']> = {}) => patch('counter', { build: 'axle', ...changes })
-
 const LISTINGS: Listing[] = [
   {
     name: 'base',
@@ -182,17 +179,14 @@ const LISTINGS: Listing[] = [
     facts: [
       ['Counts', '00–99 or any run'],
       ['Detent', 'Printed clicks'],
-      ['Hardware', 'None'],
+      ['Hardware', 'Two magnets a piece'],
     ],
-    hero: { caption: '00 to 99', edit: axleCounter() },
+    hero: { caption: '00 to 99' },
     variants: [
-      { caption: 'Parts', explode: true, zoom: 1.3, edit: axleCounter() },
-      { caption: 'One dial, 1 to 16', edit: axleCounter({ dials: 1, faces: 16, first: 1 }) },
-      { caption: 'Three dials', edit: axleCounter({ dials: 3 }) },
-      {
-        caption: 'Text on a plate',
-        edit: (w) => ({ ...w, counter: { ...w.counter, build: 'axle', right: { ...w.counter.right, text: 'Life' } } }),
-      },
+      { caption: 'Parts', explode: true, zoom: 1.3 },
+      { caption: 'One dial, 1 to 16', edit: patch('counter', { dials: 1, faces: 16, first: 1 }) },
+      { caption: 'Three dials', edit: patch('counter', { dials: 3, stand: 2 }) },
+      { caption: 'Pointer mark', edit: patch('counter', { mark: 'pointer' }) },
     ],
   },
 ]

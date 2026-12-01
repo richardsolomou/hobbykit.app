@@ -305,29 +305,17 @@ export interface TokenConfig {
   segments: number
 }
 
-/** Each part of a counter, laid flat for printing on its own: the axle, a plate at each end, the stand, or one of the dials. */
-export type CounterPart = 'axle' | 'left' | 'right' | 'stand' | 'dial'
-/** Dials clicking round an axle pressed into two end plates, or a magnetic stack of dials and a stand that click against each other. */
-export type CounterBuild = 'axle' | 'stack'
+/** Each part of a counter, laid flat for printing on its own: the stand, or one of the dials. */
+export type CounterPart = 'stand' | 'dial'
 /** Engraved and filled with the second filament under the engraving, engraved for paint, or raised in the second filament. */
 export type CounterDigits = 'inlaid' | 'engraved' | 'raised'
-/** What marks the top row on each plate: a raised bar, a pointer, or nothing. */
+/** What marks the top row on the stand: a raised bar, a pointer, or nothing. */
 export type CounterMark = 'bar' | 'pointer' | 'none'
 
-/** Text and an image inlaid in a plate's outer face. */
-export interface CounterPlateFace {
-  text: string
-  image: TokenImage | null
-  /** Luminance, from 0 to 1, below which pixels form the image silhouette. */
-  threshold: number
-  /** Use the light parts of the image instead of the dark ones. */
-  invert: boolean
-}
-
+/** A stack of dials and a stand, held together by magnets, that click against each other. */
 export interface CounterConfig {
   kind: 'counter'
-  build: CounterBuild
-  /** Across a ten-numbered dial's flats at its widest; the whole counter scales with it. */
+  /** Across a ten-numbered dial's flats; the whole counter scales with it. */
   size: number
   dials: number
   /** Faces round each dial, one number to a face. */
@@ -342,30 +330,20 @@ export interface CounterConfig {
   /** How far the second filament fills under inlaid digits. */
   inlay: number
   mark: CounterMark
-  left: CounterPlateFace
-  right: CounterPlateFace
-  /** The plates print in the body's filament or a third of their own. */
-  plateFilament: 1 | 3
-  /** Gap round the axle in each plate's socket, nothing by default for a press fit. */
-  pressFit: number
-  /** Radial play between each dial's bore and the axle's lobes. */
-  dialClearance: number
-  /** How much further each spring arm's bulb reaches into the axle's troughs than by default. */
-  click: number
-  /** A 45° chamfer this deep on the axle's ends, and to match on each socket's mouth and boss, to start the press fit. */
-  leadIn: number
-  /** In a stack, how many dials stand left of the stand. */
+  /** The stand prints in the body's filament or a third of its own. */
+  standFilament: 1 | 3
+  /** How many dials stand left of the stand, which stays in the middle. */
   stand: number
-  /** In a stack, how tall each bump stands that clicks into a neighbour's dimple. */
+  /** How tall each bump stands that clicks into a neighbour's dimple. */
   detent: number
-  /** In a stack, the magnets in each piece's boss and socket: the workspace's shared size. */
+  /** The magnets in each piece's boss and socket: the workspace's shared size. */
   magnets: Pick<BaseConfig['magnets'], 'diameter' | 'thickness' | 'clearance' | 'depthClearance'>
   segments: number
   /** Export-only: build one part flat on the plate instead of the assembly. */
   part?: CounterPart
   /** Export-only, with the dial part: which dial, from the left. */
   dial?: number
-  /** Preview-only: spread the dials and plates, or the stack's pieces, along the axle. */
+  /** Preview-only: spread the pieces along the axle. */
   exploded?: boolean
 }
 

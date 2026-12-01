@@ -19,7 +19,6 @@ import {
   MAX_COUNTER_DIALS,
   MAX_COUNTER_SIZE,
   MAX_COUNTER_VALUE,
-  maximumCounterRelief,
   MIN_COUNTER_SIZE,
 } from '../core/geometry/counter'
 import type {
@@ -180,12 +179,8 @@ function fittedCounter(counter: CounterConfig): CounterConfig {
     detent: within(counter.detent, COUNTER_RANGES.detent),
     faces,
     first: Math.round(within(counter.first, [0, MAX_COUNTER_VALUE + 1 - faces])),
-    relief: within(counter.relief, [COUNTER_RANGES.relief[0], maximumCounterRelief({ ...counter, size })]),
+    relief: within(counter.relief, COUNTER_RANGES.relief),
     inlay: within(counter.inlay, COUNTER_RANGES.inlay),
-    pressFit: within(counter.pressFit, COUNTER_RANGES.pressFit),
-    dialClearance: within(counter.dialClearance, COUNTER_RANGES.dialClearance),
-    click: within(counter.click, COUNTER_RANGES.click),
-    leadIn: within(counter.leadIn, COUNTER_RANGES.leadIn),
   }
 }
 
@@ -328,15 +323,24 @@ export function applyWorkspaceSetup(
 }
 
 /**
- * Counters gained a magnetic stack; every saved counter keeps the axle it was designed round. A counter an earlier
- * migration replaced with today's default already has its build.
+ * Counters became a magnetic stack of dials and a stand. A saved counter keeps what it counts and how its digits and
+ * mark look, its plates' colour goes to the stand, and the axle's fits and the plates' artwork go. A counter an
+ * earlier migration replaced with the default is already a stack.
  */
 function migrateWorkspaceV30(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return value
   const workspace = value as Record<string, unknown>
-  if (typeof workspace.counter !== 'object' || workspace.counter === null || 'build' in workspace.counter) return value
-  const { stand, detent, magnets } = defaultCounterConfig()
-  return { ...workspace, counter: { ...workspace.counter, build: 'axle', stand, detent, magnets } }
+  const counter = workspace.counter as Record<string, unknown> | null | undefined
+  if (typeof counter !== 'object' || counter === null || !('plateFilament' in counter)) return value
+  const kept = ['size', 'dials', 'faces', 'first', 'countDown', 'digits', 'relief', 'inlay', 'mark', 'segments'] as const
+  return {
+    ...workspace,
+    counter: {
+      ...defaultCounterConfig(),
+      ...Object.fromEntries(kept.filter((key) => key in counter).map((key) => [key, counter[key]])),
+      standFilament: counter.plateFilament,
+    },
+  }
 }
 
 /** Counters were redesigned, sharing no settings with the dials they replaced. */
@@ -611,12 +615,9 @@ function isWorkspaceState(value: unknown, template: WorkspaceState): value is Wo
     isTokenImage(workspace.token.image) &&
     workspace.paintingTray.kind === 'painting-tray' &&
     workspace.counter.kind === 'counter' &&
-    ['axle', 'stack'].includes(workspace.counter.build) &&
     ['inlaid', 'engraved', 'raised'].includes(workspace.counter.digits) &&
     ['bar', 'pointer', 'none'].includes(workspace.counter.mark) &&
-    [1, 3].includes(workspace.counter.plateFilament) &&
-    isTokenImage(workspace.counter.left.image) &&
-    isTokenImage(workspace.counter.right.image) &&
+    [1, 3].includes(workspace.counter.standFilament) &&
     workspace.base.pinned.every((key) => ['height', 'floorThickness', 'cornerRadius', 'labelHeight', 'ribs'].includes(key)) &&
     Object.values(workspace.filaments).every(isPlaBasicColour) &&
     workspace.paintRack.kind === 'paint-rack' &&
