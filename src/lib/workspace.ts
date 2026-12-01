@@ -608,6 +608,7 @@ function isWorkspaceState(value: unknown, template: WorkspaceState): value is Wo
     isTokenImage(workspace.token.image) &&
     workspace.paintingTray.kind === 'painting-tray' &&
     workspace.counter.kind === 'counter' &&
+    ['axle', 'stack'].includes(workspace.counter.build) &&
     ['inlaid', 'engraved', 'raised'].includes(workspace.counter.digits) &&
     ['bar', 'pointer', 'none'].includes(workspace.counter.mark) &&
     [1, 3].includes(workspace.counter.plateFilament) &&

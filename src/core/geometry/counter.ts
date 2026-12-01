@@ -447,6 +447,10 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
     if (config.size < MIN_COUNTER_SIZE - 1e-6) throw new Error('The dials are too small for their spring arms — enlarge them')
     if (config.build === 'axle' && config.dialClearance <= 0) throw new Error('The dials need clearance to turn')
     if (config.relief > maximumCounterRelief(config) + 1e-6) throw new Error('Raised digits would stand past the plates — lower them')
+    if (config.dial !== undefined && !(Number.isInteger(config.dial) && config.dial >= 0 && config.dial < config.dials))
+      throw new Error(`The counter has no dial ${config.dial + 1}`)
+    if (config.build === 'stack' && !(Number.isInteger(config.stand) && config.stand >= 0 && config.stand <= config.dials))
+      throw new Error('The stand must stand among the dials')
     if (config.first + config.faces - 1 > MAX_COUNTER_VALUE)
       throw new Error(`Numbers stop at ${MAX_COUNTER_VALUE} — start lower or use fewer faces`)
     const segmentsFor = partSegments(2 * geometry.corner(DIAL_RINGS[1][1]), config.segments)
@@ -695,9 +699,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
       const cone = (from: number, to: number, low: number, high: number) =>
         own(own(Manifold.cylinder(to - from, low, high, segmentsFor(2 * Math.max(low, high), 24))).translate([0, 0, from]))
       const bump = own(
-        own(own(Manifold.sphere(sphere, segmentsFor(2 * sphere, 24))).translate([0, 0, detent - sphere])).intersect(
-          cone(-OVERCUT, detent + OVERCUT, BUMP_RADIUS + 0.5, BUMP_RADIUS + 0.5),
-        ),
+        own(own(Manifold.sphere(sphere, segmentsFor(2 * sphere, 24))).translate([0, 0, detent - sphere])).trimByPlane([0, 0, 1], -OVERCUT),
       )
       const dimple = cone(-OVERCUT, dimpleDepth, dimpleDepth + OVERCUT, 0)
       const around = (solid: Manifold, angles: number[], z: number) =>
@@ -747,9 +749,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
       }
 
       if (config.part) {
-        const index = config.dial ?? 0
         if (config.part !== 'stand' && config.part !== 'dial') throw new Error('A stacked counter has no axle or plates')
-        if (config.part === 'dial' && index >= config.dials) throw new Error(`The counter has no dial ${index + 1}`)
         const { body, colour } = config.part === 'stand' ? stand() : stackDial()
         return laidFlat(body, colour, asBuilt)
       }
@@ -778,7 +778,6 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
     if (config.part) {
       if (config.part === 'stand') throw new Error('Only a stacked counter has a stand')
       const index = config.dial ?? 0
-      if (config.part === 'dial' && !dials[index]) throw new Error(`The counter has no dial ${index + 1}`)
       const { body, colour, printed } =
         config.part === 'axle'
           ? { body: axle(), colour: undefined, printed: asBuilt }

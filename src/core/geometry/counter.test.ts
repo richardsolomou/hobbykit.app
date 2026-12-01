@@ -1,6 +1,7 @@
 import type { Mesh } from 'manifold-3d'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { bounds, discImage, duplicateVertices, font, openEdges, vertices } from './geometry.test.utils'
+import { withOwner } from './build'
 import { loadManifold } from './manifold'
 import type { CounterConfig, CounterPart, CounterPlateFace } from './types'
 import {
@@ -85,7 +86,7 @@ const overlap = (a: Mesh, b: Mesh) =>
  * as it prints or which bridge no more than a digit's stroke, out past `digits` from the axis, and the ceilings of a
  * plate's engraved artwork, no higher than `recess` above the plate.
  */
-function unsupported(mesh: Mesh, { digits, recess }: { digits?: number; recess?: number }) {
+function unsupported(mesh: Mesh, { digits, recess, ceilings = [] }: { digits?: number; recess?: number; ceilings?: number[] }) {
   const points = vertices(mesh)
   let count = 0
   for (let index = 0; index < mesh.triVerts.length; index += 3) {
@@ -98,6 +99,7 @@ function unsupported(mesh: Mesh, { digits, recess }: { digits?: number; recess?:
     if (normal[2] / length >= -Math.SQRT1_2 - 1e-3) continue
     if (digits !== undefined && [a, b, c].every(([x, y]) => Math.hypot(x, y) > digits)) continue
     if (recess !== undefined && [a, b, c].every(([, , z]) => z <= recess + 1e-6)) continue
+    if (ceilings.some((height) => [a, b, c].every(([, , z]) => Math.abs(z - height) < 1e-4))) continue
     count++
   }
   return count
@@ -394,18 +396,32 @@ const STACKS: [string, Partial<CounterConfig>][] = [
 
 /** Whether a horizontal slice through the part at `z` is solid at its middle, or anywhere past `radius` from it. */
 function solidAt(mesh: Mesh, z: number, radius?: number) {
-  return withSolids([mesh], (solid) => {
+  return withOwner((own) => {
+    const solid = own(new wasm.Manifold(mesh))
     const { min, max } = solid.boundingBox()
     const centre: [number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2]
-    const section = solid.slice(z)
-    const probe =
+    const area =
       radius === undefined
-        ? wasm.CrossSection.circle(0.05, 16).translate(centre)
-        : wasm.CrossSection.square([1000, 1000], true).subtract(wasm.CrossSection.circle(radius, 96)).translate(centre)
-    const area = section.intersect(probe).area()
-    section.delete()
-    probe.delete()
-    return area > 1e-6
+        ? own(wasm.CrossSection.circle(0.05, 16))
+        : own(own(wasm.CrossSection.square([1000, 1000], true)).subtract(own(wasm.CrossSection.circle(radius, 96))))
+    return own(own(solid.slice(z)).intersect(own(area.translate(centre)))).area() > 1e-6
+  })
+}
+
+/** How much of a dial stacked on a copy of itself, turned `turn` degrees about its axis, reaches into that copy. */
+function stackedOnItself(mesh: Mesh, turn: number) {
+  return withOwner((own) => {
+    const dial = own(new wasm.Manifold(mesh))
+    const { min, max } = dial.boundingBox()
+    const centre: [number, number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, 0]
+    /** The end the next dial seats on: where the dial's own outline stops, below its boss and bumps. */
+    const end = 9.5
+    const next = own(
+      own(
+        own(own(dial.translate(centre.map((value) => -value) as [number, number, number])).rotate([0, 0, turn])).translate(centre),
+      ).translate([0, 0, end]),
+    )
+    return own(dial.intersect(next)).volume()
   })
 }
 
@@ -419,8 +435,9 @@ describe('buildCounter as a stack', () => {
     const scale = config.size / 34.95
     const digitFloor =
       scale * (16.6 + 1.06 * (config.faces - 10)) - (config.digits === 'inlaid' ? config.relief + config.inlay : config.relief) - 0.1
-    /** The socket's floor and the pocket above it, the only ceilings a piece has. */
-    const roofs = scale * 1.6 + 0.3 + config.magnets.thickness + config.magnets.depthClearance + 1e-3
+    /** The socket's floor and the roof of the pocket above it, the only flat ceilings a piece bridges. */
+    const socketFloor = scale * 1.6 + 0.3
+    const ceilings = [socketFloor, socketFloor + config.magnets.thickness + config.magnets.depthClearance]
     const parts = counterParts(config)
 
     describe.each(parts.map(({ part: name, dial, name: label }) => [label, name, dial] as const))('the %s', (_label, name, dial) => {
@@ -435,7 +452,7 @@ describe('buildCounter as a stack', () => {
       })
 
       it('prints without supports', () => {
-        expect(unsupported(built().mesh, name === 'dial' ? { digits: digitFloor, recess: roofs } : { recess: roofs })).toBe(0)
+        expect(unsupported(built().mesh, name === 'dial' ? { digits: digitFloor, ceilings } : { ceilings })).toBe(0)
       })
 
       it('leaves no two vertices at one position', () => {
@@ -482,11 +499,17 @@ describe('buildCounter as a stack', () => {
     })
   })
 
+  it('seats one dial on the next at every number, and lifts it to turn between them', () => {
+    const { mesh } = stackPart('dial')
+
+    expect([stackedOnItself(mesh, 0) < 1e-3, stackedOnItself(mesh, 36) < 1e-3, stackedOnItself(mesh, 18) > 0.1]).toEqual([true, true, true])
+  })
+
   it.each([2, 3])('holds %smm magnets flush with the boss and the socket floor', (thickness) => {
     const magnets = { ...stacked().magnets, thickness }
     const { mesh } = stackPart('dial', { size: 50, magnets })
     const scale = 50 / 34.95
-    const bossTop = (9.5 + 1.6) * scale
+    const bossTop = bounds(mesh).max[2]
     const socketFloor = 1.6 * scale + 0.3
     const pocket = thickness + magnets.depthClearance
 
@@ -507,25 +530,31 @@ describe('buildCounter as a stack', () => {
     expect([solidAt(mesh, end + 0.58, beyondBoss), solidAt(mesh, end + 0.62, beyondBoss)]).toEqual([true, false])
   })
 
-  it('rests every dial with its first number under the mark, which counting down leaves in place', () => {
-    /** The digits on the top face of the leftmost dial. */
-    const topDigits = (changes: Partial<CounterConfig>) => {
+  it('rests the dials either side of the stand with their first number under the mark', () => {
+    /** The digits on the top face of the dial left of the stand, or right of it. */
+    const topDigits = (changes: Partial<CounterConfig>, side: 'left' | 'right') => {
       const config = stacked({ stand: 1, ...changes })
       const { inserts } = build(config)
       const { width, height } = counterLayout(config)
       const scale = config.size / 34.95
-      return withSolids([inserts!], (solid) => {
+      const left = side === 'left' ? -width / 2 : -width / 2 + 2 * (9.5 + 0.1) * scale
+      return withOwner((own) => {
         // Above the dial's corners and either side of the middle, clear of the neighbouring faces' digits.
-        const box = wasm.Manifold.cube([9.5 * scale, 4 * scale, 3 * scale], false).translate([-width / 2, -2 * scale, height - 3 * scale])
-        const top = solid.intersect(box)
-        const volume = top.volume()
-        top.delete()
-        box.delete()
-        return volume
+        const box = own(
+          own(wasm.Manifold.cube([9.5 * scale, 4 * scale, 3 * scale], false)).translate([left, -2 * scale, height - 3 * scale]),
+        )
+        return own(own(new wasm.Manifold(inserts!)).intersect(box)).volume()
       })
     }
+    const zero = topDigits({}, 'left')
 
-    expect(topDigits({ countDown: true })).toBeCloseTo(topDigits({}), 3)
+    // Counting down leaves only the first number where it was, and a different first number shows a different digit.
+    expect([topDigits({}, 'right'), topDigits({ countDown: true }, 'left'), topDigits({ countDown: true }, 'right')]).toEqual([
+      expect.closeTo(zero, 3),
+      expect.closeTo(zero, 3),
+      expect.closeTo(zero, 3),
+    ])
+    expect(Math.abs(topDigits({ first: 1 }, 'left') - zero)).toBeGreaterThan(0.5)
   })
 
   it('reports the assembled width and height exactly', () => {
