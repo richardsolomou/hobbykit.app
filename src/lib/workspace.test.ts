@@ -268,10 +268,15 @@ describe('workspace state', () => {
     expect(synchronizeWorkspace({ ...workspace, shared }).counter.magnets).toMatchObject({ diameter: 6, thickness: 3 })
   })
 
-  it('keeps the stand among the dials', () => {
+  it.each([
+    [2, 4, 1],
+    [3, 0, 1],
+    [3, 2, 2],
+    [4, 0, 2],
+  ])('keeps the stand in the middle of %s dials, moving it from %s to %s', (dials, stand, kept) => {
     const workspace = defaultWorkspace()
 
-    expect(synchronizeWorkspace({ ...workspace, counter: { ...workspace.counter, dials: 2, stand: 4 } }).counter.stand).toBe(2)
+    expect(synchronizeWorkspace({ ...workspace, counter: { ...workspace.counter, dials, stand } }).counter.stand).toBe(kept)
   })
 
   it('refits every size-driven base setting nobody set by hand to a new footprint', () => {

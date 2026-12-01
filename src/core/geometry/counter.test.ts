@@ -11,6 +11,7 @@ import {
   counterName,
   counterParts,
   counterRange,
+  counterStandPlaces,
   defaultCounterConfig,
   MAX_COUNTER_SIZE,
   maximumCounterRelief,
@@ -383,7 +384,7 @@ const STACKS: [string, Partial<CounterConfig>][] = [
   ['engraved digits', { digits: 'engraved' }],
   ['raised digits', { digits: 'raised', relief: 0.7 }],
   ['the deepest inlay', { relief: highest('relief'), inlay: highest('inlay') }],
-  ['the stand on the left', { stand: 0 }],
+  ['the stand after two of three dials', { dials: 3, stand: 2 }],
   ['one dial from 1 to 16 on a stand', { dials: 1, faces: 16, first: 1 }],
   ['four dials of six at the smallest size', { dials: 4, stand: 2, faces: 6, first: 1, size: MIN_COUNTER_SIZE }],
   ['twenty numbers counting down', { faces: 20, first: 1, countDown: true }],
@@ -622,6 +623,19 @@ describe('buildCounter as a stack', () => {
     }
 
     expect(across('stand')).toBeGreaterThan(across('dial'))
+  })
+
+  it.each([
+    [1, [0, 1]],
+    [2, [1]],
+    [3, [1, 2]],
+    [4, [2]],
+  ])('lets the stand stand only in the middle of %s dials', (dials, places) => {
+    expect(counterStandPlaces({ dials })).toEqual(places)
+  })
+
+  it('refuses a stand off the middle, where the counter would tip over', () => {
+    expect(() => build(stacked({ dials: 4, stand: 0 }))).toThrow('tips over')
   })
 
   it('has no axle or plates', () => {

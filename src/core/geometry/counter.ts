@@ -162,6 +162,14 @@ export const maximumCounterRelief = (config: Pick<CounterConfig, 'size' | 'digit
       )
     : COUNTER_RANGES.relief[1]
 
+/**
+ * Where the stand may go: after this many dials. Only the stand reaches the table, along its own thickness, so off
+ * the middle the counter's weight passes its edge and it tips onto a dial; an odd count has two middles.
+ */
+export const counterStandPlaces = ({ dials }: Pick<CounterConfig, 'dials'>): number[] => [
+  ...new Set([Math.floor(dials / 2), Math.ceil(dials / 2)]),
+]
+
 /** The stand's disc, round everything the dials it carries reach as they turn. */
 const standRadius = (config: ReachConfig) => dialReach(config).sweep + STAND_MARGIN
 /** The mark stands this far past whatever disc it marks. */
@@ -460,8 +468,8 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
     if (config.relief > maximumCounterRelief(config) + 1e-6) throw new Error('Raised digits would stand past the marks — lower them')
     if (config.dial !== undefined && !(Number.isInteger(config.dial) && config.dial >= 0 && config.dial < config.dials))
       throw new Error(`The counter has no dial ${config.dial + 1}`)
-    if (config.build === 'stack' && !(Number.isInteger(config.stand) && config.stand >= 0 && config.stand <= config.dials))
-      throw new Error('The stand must stand among the dials')
+    if (config.build === 'stack' && !counterStandPlaces(config).includes(config.stand))
+      throw new Error('The stand must stand in the middle of the dials, or the counter tips over')
     if (config.first + config.faces - 1 > MAX_COUNTER_VALUE)
       throw new Error(`Numbers stop at ${MAX_COUNTER_VALUE} — start lower or use fewer faces`)
     const segmentsFor = partSegments(2 * geometry.corner(DIAL_RINGS[1][1]), config.segments)

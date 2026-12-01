@@ -176,7 +176,7 @@ function fittedCounter(counter: CounterConfig): CounterConfig {
     ...counter,
     size,
     dials,
-    stand: Math.round(within(counter.stand, [0, dials])),
+    stand: Math.round(within(counter.stand, [Math.floor(dials / 2), Math.ceil(dials / 2)])),
     detent: within(counter.detent, COUNTER_RANGES.detent),
     faces,
     first: Math.round(within(counter.first, [0, MAX_COUNTER_VALUE + 1 - faces])),
