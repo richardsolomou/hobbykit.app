@@ -114,6 +114,10 @@ const EXPLODED_GAP = 2
  * 45° cones, open onto the plate.
  */
 const STACK_CHAMFER = 0.5
+/** A stacked dial is straight at an outer dial's widest, so `size` measures it across its flats. */
+const STACK_APOTHEM = DIAL_RINGS[1][1]
+/** How far the stand stands past the dials' corners, so it frames them. */
+const STAND_MARGIN = 0.5
 const BOSS = 1.6
 /** How much wall the boss keeps round its magnet at its top. */
 const BOSS_WALL = 1
@@ -157,6 +161,11 @@ export const maximumCounterRelief = (config: Pick<CounterConfig, 'size' | 'digit
         Number((Math.floor(((MARK_RADIUS - DIAL_RINGS[1][1]) * counterScale(config)) / 0.05) * 0.05).toFixed(2)),
       )
     : COUNTER_RANGES.relief[1]
+
+/** The stand's disc, round the corners of the dials it carries. */
+const standRadius = (faces: number) => faceGeometry(faces).corner(STACK_APOTHEM) + STAND_MARGIN
+/** The mark stands this far past whatever disc it marks. */
+const MARK_REACH = MARK_RADIUS - PLATE_RADIUS
 
 /** The shape of the click and dials for a number of faces, at the default size. */
 function faceGeometry(faces: number) {
@@ -221,10 +230,10 @@ function dialNumbers(config: Pick<CounterConfig, 'faces' | 'first' | 'countDown'
 type DialSide = 1 | -1 | 0
 
 /** The face at `angle`, for a dial whose narrow end is towards `side` along Z: across it, along it towards the narrow end, out of it, and the middle of its number. */
-function faceFrame(side: DialSide, angle: number, shift: number) {
+function faceFrame(side: DialSide, angle: number, shift: number, straight = STRAIGHT_RINGS[0][1]) {
   const face = degrees(angle)
   if (side === 0) {
-    const middle = STRAIGHT_RINGS[0][1] + shift
+    const middle = straight + shift
     return {
       across: [-Math.sin(face), Math.cos(face), 0] as Vec3,
       along: [0, 0, 1] as Vec3,
@@ -255,14 +264,14 @@ function dialReach(config: ReachConfig) {
   const turn = degrees(dialTurn(config))
   const points: [number, number][] = Array.from({ length: config.faces }, (_corner, i) => {
     const angle = degrees(FIRST_FACE + geometry.pitch / 2 + i * geometry.pitch)
-    const radius = geometry.corner(stack ? STRAIGHT_RINGS[0][1] : DIAL_RINGS[1][1])
+    const radius = geometry.corner(DIAL_RINGS[1][1])
     return [radius * Math.cos(angle), radius * Math.sin(angle)]
   })
   if (config.digits === 'raised') {
     const height = config.relief / counterScale(config)
     for (const side of stack ? ([0] as const) : ([1, -1, 0] as const)) {
       for (const { angle, rings } of dialNumbers(config)) {
-        const { across, along, normal, origin } = faceFrame(side, angle, geometry.shift)
+        const { across, along, normal, origin } = faceFrame(side, angle, geometry.shift, stack ? STACK_APOTHEM : undefined)
         for (const [u, v] of rings.flat()) {
           points.push([0, 1].map((axis) => origin[axis] + u * across[axis] + v * along[axis] + height * normal[axis]) as [number, number])
         }
@@ -401,14 +410,10 @@ export function counterLayout(config: Pick<CounterConfig, 'size' | 'exploded' | 
   const scale = counterScale(config)
   const reach = dialReach(config)
   const { shift } = faceGeometry(config.faces)
-  const height = scale * (footTip(config) + Math.max(config.mark === 'none' ? 0 : MARK_RADIUS + shift, PLATE_RADIUS + shift, reach.up))
+  const disc = config.build === 'stack' ? standRadius(config.faces) : PLATE_RADIUS + shift
+  const height = scale * (footTip(config) + Math.max(config.mark === 'none' ? 0 : disc + MARK_REACH, disc, reach.up))
   if (config.build === 'stack') {
-    return {
-      width: scale * stackArrangement(config).length,
-      length: scale * 2 * Math.max(reach.across, PLATE_RADIUS + shift),
-      height,
-      minZ: 0,
-    }
+    return { width: scale * stackArrangement(config).length, length: scale * 2 * Math.max(reach.across, disc), height, minZ: 0 }
   }
   const { span, leftPlateShift, rightPlateShift } = arrangement(config)
   const spread = config.exploded ? leftPlateShift + rightPlateShift : 0
@@ -496,13 +501,15 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
     const axle = () => own(axleBody.subtract(prism(circle(axleBore), -axleLength / 2 - 1, axleLength / 2 + 1)))
 
     const plateRadius = PLATE_RADIUS + shift
-    const markRadius = MARK_RADIUS + shift
     const disc = circle(plateRadius)
     const markHalf = MARK_HALF * geometry.widthRatio
-    const markOutline = (() => {
+    /** The mark over the top row, standing past a disc of `discRadius`. */
+    const markAround = (discRadius: number) => {
+      const markRadius = discRadius + MARK_REACH
+      const marked = circle(discRadius)
       if (config.mark === 'none') return undefined
       if (config.mark === 'pointer') {
-        const base = Math.sqrt(plateRadius ** 2 - markHalf ** 2) - 0.5
+        const base = Math.sqrt(discRadius ** 2 - markHalf ** 2) - 0.5
         const pointer = own(
           CrossSection.ofPolygons(
             [
@@ -515,11 +522,15 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
             'NonZero',
           ),
         )
-        return own(pointer.subtract(disc))
+        return own(pointer.subtract(marked))
       }
       const band = own(own(CrossSection.square([markRadius + 1, 2 * markHalf])).translate([-markRadius - 1, -markHalf]))
-      return own(own(band.intersect(circle(markRadius))).subtract(disc))
-    })()
+      // An even number of segments puts a vertex on top, so the mark reaches exactly its radius.
+      const segments = segmentsFor(2 * markRadius, 24)
+      const top = own(CrossSection.circle(markRadius, segments + (segments % 2)))
+      return own(own(band.intersect(top)).subtract(marked))
+    }
+    const markOutline = markAround(plateRadius)
     // The feet keep their shape round a larger or smaller disc, and step further out if a dial would reach the table.
     const footScale = Math.sqrt(plateRadius ** 2 - (FOOT[0][0] + shift) ** 2) / Math.sqrt(PLATE_RADIUS ** 2 - FOOT[0][0] ** 2)
     const footOut = tip - (FOOT_TIP + shift)
@@ -635,24 +646,27 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
     }
 
     const numbers = dialNumbers(config)
-    /** Every number on its face, as a solid from `from` to `to` along the face's normal, for a dial whose narrow end is towards `side` along Z. */
-    const engraved = (side: DialSide, from: number, to: number) =>
+    /**
+     * Every number on its face, as a solid from `from` to `to` along the face's normal, for a dial whose narrow end is
+     * towards `side` along Z, or a straight one `straight` from the axis across its flats.
+     */
+    const engraved = (side: DialSide, from: number, to: number, straight?: number) =>
       own(
         Manifold.union(
           numbers.map(({ angle, rings }) => {
-            const { across, along: up, normal, origin } = faceFrame(side, angle, shift)
+            const { across, along: up, normal, origin } = faceFrame(side, angle, shift, straight)
             const section = own(CrossSection.ofPolygons(rings, 'EvenOdd'))
             return own(prism(section, from, to).transform(mat4(across, up, normal, origin)))
           }),
         ),
       )
     /** Inlaid numbers are engraved and filled below by the second filament; engraved ones are left for paint; raised ones stand on the faces in the second filament. */
-    const withDigits = (body: Manifold, side: DialSide) => {
-      if (config.digits === 'raised') return { body, colour: engraved(side, 0, relief) }
-      if (config.digits === 'engraved') return { body: own(body.subtract(engraved(side, -relief, OVERCUT))) }
+    const withDigits = (body: Manifold, side: DialSide, straight?: number) => {
+      if (config.digits === 'raised') return { body, colour: engraved(side, 0, relief, straight) }
+      if (config.digits === 'engraved') return { body: own(body.subtract(engraved(side, -relief, OVERCUT, straight))) }
       return {
-        body: own(body.subtract(engraved(side, -relief - inlay, OVERCUT))),
-        colour: engraved(side, -relief - inlay, -relief),
+        body: own(body.subtract(engraved(side, -relief - inlay, OVERCUT, straight))),
+        colour: engraved(side, -relief - inlay, -relief, straight),
       }
     }
     const dial = ({ side, rib: ribbed }: { side: DialSide; rib: boolean }) => {
@@ -689,7 +703,7 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
       const sphere = (BUMP_RADIUS ** 2 + detent ** 2) / (2 * detent)
       const dimpleDepth = detent - sphere + (sphere + dimplePlay) * Math.SQRT2
       const detentRing = Math.max(DETENT_RING + shift, socketMouth + dimpleDepth + STACK_WALL)
-      const apothem = STRAIGHT_RINGS[0][1]
+      const apothem = STACK_APOTHEM
       if (DIAL_BODY + BOSS - socketDepth - 2 * pocketDepth < STACK_WALL)
         throw new Error('The magnets are too thick for the dials — use thinner magnets or a larger counter')
       // The digits sit higher up the faces than the shallow dimples reach, so only the end's flat bounds them.
@@ -739,11 +753,19 @@ export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font
             faceAngles(FIRST_FACE),
           ),
           0,
+          STACK_APOTHEM,
         )
-      /** The stand: a plate's outline one dial thick, with a bump under its mark. */
+      /**
+       * The stand: a disc just past the dials' corners and the plates' feet, one dial thick and cut flat where the feet
+       * meet the table, with a bump under its mark.
+       */
       const stand = () => {
-        const body = coupled(prism(union([disc, feet]), -DIAL_BODY / 2, DIAL_BODY / 2), -DIAL_BODY / 2, DIAL_BODY / 2, faceAngles(180))
-        const mark = markOutline && prism(markOutline, -DIAL_BODY / 2, DIAL_BODY / 2)
+        const discRadius = standRadius(config.faces)
+        const table = own(own(CrossSection.square([2 * discRadius + tip, 2 * discRadius])).translate([-2 * discRadius, -discRadius]))
+        const outline = own(union([circle(discRadius), feet]).intersect(table))
+        const body = coupled(prism(outline, -DIAL_BODY / 2, DIAL_BODY / 2), -DIAL_BODY / 2, DIAL_BODY / 2, faceAngles(180))
+        const standMark = markAround(discRadius)
+        const mark = standMark && prism(standMark, -DIAL_BODY / 2, DIAL_BODY / 2)
         if (!mark) return { body, colour: undefined }
         return coloured ? { body, colour: mark } : { body: own(Manifold.union([body, mark])), colour: undefined }
       }

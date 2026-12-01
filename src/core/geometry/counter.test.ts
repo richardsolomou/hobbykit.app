@@ -573,6 +573,21 @@ describe('buildCounter as a stack', () => {
     expect(() => stackPart('dial', { magnets: { ...stacked().magnets, ...size } })).toThrow(problem)
   })
 
+  it.each([34.95, 28, 50])('makes each stacked dial %smm across its flats', (size) => {
+    const { min, max } = bounds(stackPart('dial', { size }).mesh)
+
+    expect(max[0] - min[0]).toBeCloseTo(size, 3)
+  })
+
+  it("stands the stand past the dials' corners", () => {
+    const across = (name: CounterPart) => {
+      const { min, max } = bounds(stackPart(name).mesh)
+      return max[1] - min[1]
+    }
+
+    expect(across('stand')).toBeGreaterThan(across('dial'))
+  })
+
   it('has no axle or plates', () => {
     expect(() => stackPart('axle')).toThrow(/no axle/)
   })
