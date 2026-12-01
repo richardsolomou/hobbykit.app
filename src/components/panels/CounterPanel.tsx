@@ -2,10 +2,12 @@ import { ImagePlus, X } from 'lucide-react'
 import { useRef } from 'react'
 import { Dimension, PictureChoice, Section, ToggleSetting } from '@/components/controls'
 import {
+  COUNTER_BUILD_PICTURES,
   COUNTER_DIAL_PICTURES,
   COUNTER_DIGIT_PICTURES,
   COUNTER_MARK_PICTURES,
   counterSizePicture,
+  counterStackPicture,
   filamentPicture,
 } from '@/components/pictures'
 import { Button } from '@/components/ui/button'
@@ -19,6 +21,7 @@ import {
   defaultCounterConfig,
   MAX_COUNTER_SIZE,
   MAX_COUNTER_VALUE,
+  maximumCounterMagnetThickness,
   maximumCounterRelief,
   MIN_COUNTER_SIZE,
   DEFAULT_COUNTER_SIZE,
@@ -26,7 +29,7 @@ import {
 import type { FilamentColours } from '@/core/geometry/filaments'
 import type { CounterConfig, CounterPlateFace } from '@/core/geometry/types'
 import { useTextSettingChanged } from '@/lib/analytics'
-import { Panel, type ResetAction } from './shared'
+import { MagnetClearanceField, MagnetSizeFields, Panel, type ResetAction, type SharedMagnetChanges } from './shared'
 
 const COUNTER_DEFAULTS = defaultCounterConfig()
 const SIZES = [
@@ -35,7 +38,16 @@ const SIZES = [
   { value: 42, label: 'Large' },
   { value: 50, label: 'Extra large' },
 ].map((size) => ({ ...size, picture: counterSizePicture(size.value, 50) }))
-const DIALS = [1, 2, 3, 4].map((dials) => ({ value: dials, label: String(dials), picture: COUNTER_DIAL_PICTURES[dials - 1] }))
+const BUILDS = [
+  { value: 'stack' as const, label: 'Magnetic stack' },
+  { value: 'axle' as const, label: 'Axle and plates' },
+].map((build) => ({ ...build, picture: COUNTER_BUILD_PICTURES[build.value] }))
+/** One column for each place the stand can take, by the number of dials. */
+const STAND_COLUMNS = [3, 3, 3, 4, 5] as const
+/** The stand sits in the middle until someone moves it. */
+const middle = (dials: number) => Math.floor(dials / 2)
+const standLabel = (stand: number, dials: number) =>
+  stand === 0 ? 'Left' : stand === dials ? 'Right' : 2 * stand === dials ? 'Middle' : `After dial ${stand}`
 const DIGIT_STYLES = [
   { value: 'inlaid' as const, label: 'Inlaid' },
   { value: 'engraved' as const, label: 'Engraved for paint' },
@@ -54,14 +66,46 @@ interface Props {
   filaments: FilamentColours
   addPlateImage: (side: 'left' | 'right', file: File) => Promise<void>
   plateImageError: { side: 'left' | 'right'; message: string } | undefined
+  setSharedMagnets: (changes: SharedMagnetChanges) => void
+  maxSharedMagnetThickness: number
 }
 
-export function CounterPanel({ counter, setCounter, filaments, addPlateImage, plateImageError, resets }: Props) {
+export function CounterPanel({
+  counter,
+  setCounter,
+  filaments,
+  addPlateImage,
+  plateImageError,
+  setSharedMagnets,
+  maxSharedMagnetThickness,
+  resets,
+}: Props) {
   const patch = (changes: Partial<CounterConfig>) => setCounter({ ...counter, ...changes })
   const range = (key: keyof typeof COUNTER_RANGES) => ({ min: COUNTER_RANGES[key][0], max: COUNTER_RANGES[key][1] })
+  const stack = counter.build === 'stack'
+  const dialPicture = (dials: number) =>
+    stack
+      ? counterStackPicture(dials, counter.stand === middle(counter.dials) ? middle(dials) : Math.min(counter.stand, dials))
+      : COUNTER_DIAL_PICTURES[dials - 1]
   return (
     <Panel page="counter" resets={resets}>
-      <Section title="Size" first>
+      <Section title="Build" first>
+        <PictureChoice
+          label="Build"
+          value={counter.build}
+          defaultValue={COUNTER_DEFAULTS.build}
+          columns={4}
+          options={BUILDS}
+          onChange={(build) => patch({ build })}
+        />
+        <FieldDescription>
+          {stack
+            ? 'Dials and a stand held together by magnets, each clicking against the next. Twist the end dials from outside.'
+            : 'Dials click round an axle pressed into two end plates, with no magnets.'}
+        </FieldDescription>
+      </Section>
+
+      <Section title="Size">
         <PictureChoice
           label="Size"
           value={counter.size}
@@ -88,9 +132,25 @@ export function CounterPanel({ counter, setCounter, filaments, addPlateImage, pl
           value={counter.dials}
           defaultValue={COUNTER_DEFAULTS.dials}
           columns={4}
-          options={DIALS}
-          onChange={(dials) => patch({ dials })}
+          options={[1, 2, 3, 4].map((dials) => ({ value: dials, label: String(dials), picture: dialPicture(dials) }))}
+          onChange={(dials) =>
+            patch({ dials, stand: counter.stand === middle(counter.dials) ? middle(dials) : Math.min(counter.stand, dials) })
+          }
         />
+        {stack && (
+          <PictureChoice
+            label="Stand"
+            value={counter.stand}
+            defaultValue={middle(counter.dials)}
+            columns={STAND_COLUMNS[counter.dials]}
+            options={Array.from({ length: counter.dials + 1 }, (_stand, stand) => ({
+              value: stand,
+              label: standLabel(stand, counter.dials),
+              picture: counterStackPicture(counter.dials, stand),
+            }))}
+            onChange={(stand) => patch({ stand })}
+          />
+        )}
         <Dimension
           label="Numbers per dial"
           value={counter.faces}
@@ -151,7 +211,7 @@ export function CounterPanel({ counter, setCounter, filaments, addPlateImage, pl
         )}
       </Section>
 
-      <Section title="Plates">
+      <Section title={stack ? 'Stand' : 'Plates'}>
         <PictureChoice
           label="Top-row mark"
           value={counter.mark}
@@ -160,7 +220,7 @@ export function CounterPanel({ counter, setCounter, filaments, addPlateImage, pl
           onChange={(mark) => patch({ mark })}
         />
         <PictureChoice
-          label="Plate colour"
+          label={stack ? 'Stand colour' : 'Plate colour'}
           value={counter.plateFilament}
           defaultValue={COUNTER_DEFAULTS.plateFilament}
           columns={4}
@@ -172,56 +232,88 @@ export function CounterPanel({ counter, setCounter, filaments, addPlateImage, pl
         />
       </Section>
 
-      {(['left', 'right'] as const).map((side) => (
-        <PlateFaceSection
-          key={side}
-          side={side}
-          face={counter[side]}
-          onChange={(face) => patch({ [side]: face })}
-          addImage={(file) => addPlateImage(side, file)}
-          error={plateImageError?.side === side ? plateImageError.message : undefined}
-        />
-      ))}
+      {stack && (
+        <Section title="Magnets">
+          <MagnetSizeFields
+            magnets={counter.magnets}
+            maxThickness={Math.max(0.5, Math.min(maxSharedMagnetThickness, maximumCounterMagnetThickness(counter)))}
+            setSharedMagnets={setSharedMagnets}
+          />
+          <MagnetClearanceField magnets={counter.magnets} setSharedMagnets={setSharedMagnets} />
+          <FieldDescription>
+            Each piece holds two, shared with every generator. Glue them all the same way round so each piece pulls on the next.
+          </FieldDescription>
+        </Section>
+      )}
 
-      <Section title="Fit">
-        <Dimension
-          label="Axle press fit"
-          advanced
-          value={counter.pressFit}
-          {...range('pressFit')}
-          step={0.05}
-          defaultValue={COUNTER_DEFAULTS.pressFit}
-          onChange={(pressFit) => patch({ pressFit })}
-        />
-        <Dimension
-          label="Dial play"
-          advanced
-          value={counter.dialClearance}
-          {...range('dialClearance')}
-          step={0.05}
-          defaultValue={COUNTER_DEFAULTS.dialClearance}
-          onChange={(dialClearance) => patch({ dialClearance })}
-        />
-        <Dimension
-          label="Click"
-          advanced
-          value={counter.click}
-          {...range('click')}
-          step={0.05}
-          defaultValue={COUNTER_DEFAULTS.click}
-          onChange={(click) => patch({ click })}
-        />
-        <Dimension
-          label="Lead-in"
-          advanced
-          value={counter.leadIn}
-          {...range('leadIn')}
-          step={0.05}
-          defaultValue={COUNTER_DEFAULTS.leadIn}
-          onChange={(leadIn) => patch({ leadIn })}
-        />
-        <FieldDescription>Raise the press fit if the axle won't go in, and the click if the dials turn too easily.</FieldDescription>
-      </Section>
+      {stack && (
+        <Section title="Fit">
+          <Dimension
+            label="Click"
+            advanced
+            value={counter.detent}
+            {...range('detent')}
+            step={0.05}
+            defaultValue={COUNTER_DEFAULTS.detent}
+            onChange={(detent) => patch({ detent })}
+          />
+          <FieldDescription>Raise the click if the dials turn too easily, and lower it if they are hard to turn.</FieldDescription>
+        </Section>
+      )}
+
+      {!stack &&
+        (['left', 'right'] as const).map((side) => (
+          <PlateFaceSection
+            key={side}
+            side={side}
+            face={counter[side]}
+            onChange={(face) => patch({ [side]: face })}
+            addImage={(file) => addPlateImage(side, file)}
+            error={plateImageError?.side === side ? plateImageError.message : undefined}
+          />
+        ))}
+
+      {!stack && (
+        <Section title="Fit">
+          <Dimension
+            label="Axle press fit"
+            advanced
+            value={counter.pressFit}
+            {...range('pressFit')}
+            step={0.05}
+            defaultValue={COUNTER_DEFAULTS.pressFit}
+            onChange={(pressFit) => patch({ pressFit })}
+          />
+          <Dimension
+            label="Dial play"
+            advanced
+            value={counter.dialClearance}
+            {...range('dialClearance')}
+            step={0.05}
+            defaultValue={COUNTER_DEFAULTS.dialClearance}
+            onChange={(dialClearance) => patch({ dialClearance })}
+          />
+          <Dimension
+            label="Click"
+            advanced
+            value={counter.click}
+            {...range('click')}
+            step={0.05}
+            defaultValue={COUNTER_DEFAULTS.click}
+            onChange={(click) => patch({ click })}
+          />
+          <Dimension
+            label="Lead-in"
+            advanced
+            value={counter.leadIn}
+            {...range('leadIn')}
+            step={0.05}
+            defaultValue={COUNTER_DEFAULTS.leadIn}
+            onChange={(leadIn) => patch({ leadIn })}
+          />
+          <FieldDescription>Raise the press fit if the axle won't go in, and the click if the dials turn too easily.</FieldDescription>
+        </Section>
+      )}
     </Panel>
   )
 }

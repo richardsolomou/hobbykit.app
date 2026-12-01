@@ -174,6 +174,12 @@ export const counterStandPlaces = ({ dials }: Pick<CounterConfig, 'dials'>): num
 const standRadius = (config: ReachConfig) => dialReach(config).sweep + STAND_MARGIN
 /** The mark stands this far past whatever disc it marks. */
 const MARK_REACH = MARK_RADIUS - PLATE_RADIUS
+/** The thickest magnet a stacked piece holds, in its boss and over its socket, with the wall between them. */
+export const maximumCounterMagnetThickness = (config: Pick<CounterConfig, 'size' | 'magnets'>): number => {
+  const scale = counterScale(config)
+  const pockets = (DIAL_BODY - STACK_WALL) * scale - SOCKET_PLAY
+  return Math.floor((pockets / 2 - config.magnets.depthClearance) * 10 + 1e-6) / 10
+}
 
 /** The shape of the click and dials for a number of faces, at the default size. */
 function faceGeometry(faces: number) {
@@ -384,7 +390,7 @@ const blankFace = (): CounterPlateFace => ({ text: '', image: null, threshold: 0
 export function defaultCounterConfig(): CounterConfig {
   return {
     kind: 'counter',
-    build: 'axle',
+    build: 'stack',
     size: DEFAULT_COUNTER_SIZE,
     dials: 2,
     faces: 10,

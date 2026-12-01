@@ -8,6 +8,7 @@ import { profileSteps } from '@/core/geometry/profile'
 import { reliefSample } from '@/core/geometry/relief'
 import { DEFAULT_TEXTURE, isRelief, nailHoles, textureCells, type JointPattern } from '@/core/geometry/texture'
 import type {
+  CounterBuild,
   CounterDigits,
   CounterMark,
   EdgeProfile,
@@ -269,6 +270,32 @@ function Dials({ dials }: { dials: number }) {
   )
 }
 export const COUNTER_DIAL_PICTURES: ReactNode[] = [1, 2, 3, 4].map((dials) => <Dials key={dials} dials={dials} />)
+
+/** A stack from the front: `dials` dials with the stand after the first `stand` of them, its mark on top, and the last piece's boss. */
+function Stack({ dials, stand }: { dials: number; stand: number }) {
+  const width = 6
+  const left = 20 - ((dials + 1) * width + 1) / 2
+  return (
+    <Picture>
+      {Array.from({ length: dials + 1 }, (_piece, i) =>
+        i === stand ? (
+          <g key={i}>
+            <rect x={left + i * width} y={9} width={width - 0.6} height={16} rx={0.5} {...body} />
+            <rect x={left + i * width} y={6.5} width={width - 0.6} height={2} {...accent} />
+          </g>
+        ) : (
+          <rect key={i} x={left + i * width} y={8} width={width - 0.6} height={14} rx={0.8} {...body} />
+        ),
+      )}
+      <rect x={left + (dials + 1) * width - 0.6} y={13} width={1.4} height={4} {...body} />
+    </Picture>
+  )
+}
+export const counterStackPicture = (dials: number, stand: number): ReactNode => <Stack dials={dials} stand={stand} />
+export const COUNTER_BUILD_PICTURES: Record<CounterBuild, ReactNode> = {
+  stack: <Stack dials={2} stand={1} />,
+  axle: <Dials dials={2} />,
+}
 
 /** A plate from outside, with what marks the top row above it. */
 export const COUNTER_MARK_PICTURES: Record<CounterMark, ReactNode> = {

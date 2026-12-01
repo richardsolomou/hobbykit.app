@@ -24,7 +24,7 @@ beforeAll(async () => {
   wasm = await loadManifold()
 })
 
-const counter = (changes: Partial<CounterConfig> = {}): CounterConfig => ({ ...defaultCounterConfig(), ...changes })
+const counter = (changes: Partial<CounterConfig> = {}): CounterConfig => ({ ...defaultCounterConfig(), build: 'axle', ...changes })
 const build = (config: CounterConfig) => buildCounter(wasm, config, font)
 const part = (name: CounterPart, changes: Partial<CounterConfig> = {}, dial?: number) => build(counter({ ...changes, part: name, dial }))
 const face = (changes: Partial<CounterPlateFace>): CounterPlateFace => ({ ...defaultCounterConfig().left, ...changes })

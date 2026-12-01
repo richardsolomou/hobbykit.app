@@ -60,6 +60,7 @@ const SECTIONS: Record<Generator, [title: string, description: string][]> = {
     ['Relief', 'Raise the artwork in a second colour, or engrave it so tokens stack.'],
   ],
   counter: [
+    ['Build', 'Stack the dials and a stand on magnets so you twist the ends, or turn them round an axle between two plates.'],
     ['Size', 'Scale the whole counter, keeping its fits the same.'],
     ['Digits', 'Inlay the digits in a second colour, engrave them for paint, or raise them.'],
   ],

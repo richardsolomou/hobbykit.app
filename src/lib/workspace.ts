@@ -327,11 +327,14 @@ export function applyWorkspaceSetup(
   return { workspace: synchronizeWorkspace({ ...candidate, shared: { ...candidate.shared, magnetCounts } }), part: key }
 }
 
-/** Counters gained a magnetic stack; every saved counter keeps the axle it was designed round. */
+/**
+ * Counters gained a magnetic stack; every saved counter keeps the axle it was designed round. A counter an earlier
+ * migration replaced with today's default already has its build.
+ */
 function migrateWorkspaceV30(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return value
   const workspace = value as Record<string, unknown>
-  if (typeof workspace.counter !== 'object' || workspace.counter === null) return value
+  if (typeof workspace.counter !== 'object' || workspace.counter === null || 'build' in workspace.counter) return value
   const { stand, detent, magnets } = defaultCounterConfig()
   return { ...workspace, counter: { ...workspace.counter, build: 'axle', stand, detent, magnets } }
 }

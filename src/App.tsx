@@ -437,7 +437,7 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
   const resetSharedSettings: ResetAction = {
     label: 'shared settings',
     description:
-      'Magnet size and fit, pocket layout, magnet counts, wall thickness, magnet boss wall and the labels toggle return to their defaults on bases, holders and spray trays.',
+      'Magnet size and fit, pocket layout, magnet counts, wall thickness, magnet boss wall and the labels toggle return to their defaults on bases, holders, spray trays and counters.',
     onReset: () => {
       posthog.capture('settings_reset', { scope: 'shared' })
       setWorkspace(resetShared)
@@ -503,7 +503,9 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
         filaments={workspace.filaments}
         addPlateImage={addPlateImage}
         plateImageError={plateImageError}
-        resets={[resetPart(false)]}
+        setSharedMagnets={setSharedMagnets}
+        maxSharedMagnetThickness={maxSharedMagnetThickness}
+        resets={[resetPart(true), resetSharedSettings]}
       />
     ) : (
       <TokenPanel

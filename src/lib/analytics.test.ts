@@ -86,8 +86,24 @@ describe('designProperties', () => {
     expect(Object.values(designProperties({ ...workspace.token, text: 'Oath of Moment' }))).not.toContain('Oath of Moment')
   })
 
-  it('reports what a counter counts and how it looks, never its text', () => {
-    expect(designProperties({ ...workspace.counter, left: { ...workspace.counter.left, text: 'Life' } })).toEqual({
+  it('reports what a stacked counter counts, how it looks and where its stand is', () => {
+    expect(designProperties(workspace.counter)).toEqual({
+      build: 'stack',
+      size: 34.95,
+      digits: 'inlaid',
+      dials: 2,
+      faces: 10,
+      first: 0,
+      count_down: false,
+      mark: 'bar',
+      plate_filament: 1,
+      stand: 1,
+    })
+  })
+
+  it('reports what an axle counter counts and how it looks, never its text', () => {
+    expect(designProperties({ ...workspace.counter, build: 'axle', left: { ...workspace.counter.left, text: 'Life' } })).toEqual({
+      build: 'axle',
       size: 34.95,
       digits: 'inlaid',
       dials: 2,
