@@ -95,7 +95,7 @@ export function makerworldSource(font: Font, source: string): string {
       )
     } else if (table === 'digits') {
       lines.push(
-        "// The dial counter's digits 0 to 9 as [ring, ...]: millimetres across a face then along the axle, from the middle of the digits.",
+        "// The dial counter's digits 0 to 9 as [ring, ...]: millimetres across a face then along the axis, from the middle of the digits.",
         'DIGITS = [',
         ...COUNTER_DIGITS.map((rings) => `  [${rings.map((ring) => `[${ring.map(([u, v]) => `[${u},${v}]`).join(',')}]`).join(', ')}],`),
         '];',

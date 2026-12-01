@@ -46,7 +46,7 @@ function build(wasm: ManifoldToplevel, font: Font, config: BuildConfig): BuildRe
     case 'token':
       return buildToken(wasm, config, font)
     case 'counter':
-      return buildCounter(wasm, config, font)
+      return buildCounter(wasm, config)
     default:
       return buildBase(wasm, config, font)
   }

@@ -179,17 +179,14 @@ const LISTINGS: Listing[] = [
     facts: [
       ['Counts', '00–99 or any run'],
       ['Detent', 'Printed clicks'],
-      ['Hardware', 'None'],
+      ['Hardware', 'Four magnets'],
     ],
     hero: { caption: '00 to 99' },
     variants: [
       { caption: 'Parts', explode: true, zoom: 1.3 },
-      { caption: 'One dial, 1 to 16', edit: patch('counter', { dials: 1, faces: 16, first: 1 }) },
-      { caption: 'Three dials', edit: patch('counter', { dials: 3 }) },
-      {
-        caption: 'Text on a plate',
-        edit: (w) => ({ ...w, counter: { ...w.counter, right: { ...w.counter.right, text: 'Life' } } }),
-      },
+      { caption: '1 to 20, counting down', edit: patch('counter', { faces: 20, first: 1, countDown: true }) },
+      { caption: 'Bar on a coloured pointer', edit: patch('counter', { mark: 'bar', pointerFilament: 3 }) },
+      { caption: 'Press-in tiles', edit: patch('counter', { digits: 'tiles' }) },
     ],
   },
 ]

@@ -31,6 +31,13 @@ describe('share links', () => {
     expect(opened(sender, 'token')?.workspace.token.emboss).toBe(-1)
   })
 
+  it("carries a counter's magnet size", () => {
+    const sender = defaultWorkspace()
+    sender.shared = { ...sender.shared, magnets: { ...sender.shared.magnets, diameter: 6, thickness: 3 } }
+
+    expect(opened(sender, 'counter')?.workspace.counter.magnets).toMatchObject({ diameter: 6, thickness: 3 })
+  })
+
   it('opens the shared generator with its settings', () => {
     const sender = defaultWorkspace()
     sender.base = { ...sender.base, width: 50, length: 50, height: 5, pinned: ['height'] }
@@ -87,17 +94,6 @@ describe('share links', () => {
     sender.token.image = image((i) => (i * 2654435761) >>> 24)
 
     expect(shareLink(PAGE, sender, 'token')).toMatchObject({ imageOmitted: true })
-  })
-
-  it('leaves out counter plate images that would make the link too long, keeping their text', () => {
-    const sender = defaultWorkspace()
-    sender.counter.right = { ...sender.counter.right, text: 'Life', image: image((i) => (i * 2654435761) >>> 24) }
-    const { url, imageOmitted } = shareLink(PAGE, sender, 'counter')
-
-    expect([imageOmitted, opened({ ...sender, counter: sender.counter }, 'counter') && url.length <= MAX_SHARE_URL_LENGTH]).toEqual([
-      true,
-      true,
-    ])
   })
 
   it('keeps a link without its image under the length cap', () => {

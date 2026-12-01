@@ -248,6 +248,71 @@ describe('workspace state', () => {
     expect(loadWorkspace(storage).counter).toEqual(saved.counter)
   })
 
+  it('turns a saved axle counter into two drums that count and look the same', () => {
+    const saved = defaultWorkspace()
+    const axle = {
+      kind: 'counter',
+      size: 42,
+      dials: 3,
+      faces: 11,
+      first: 1,
+      countDown: true,
+      digits: 'raised',
+      relief: 0.7,
+      inlay: 0.8,
+      mark: 'pointer',
+      plateFilament: 3,
+      left: { text: 'Life', image: null, threshold: 0.5, invert: false },
+      right: { text: '', image: null, threshold: 0.5, invert: false },
+      pressFit: 0.1,
+      dialClearance: 0.1,
+      click: 0.2,
+      leadIn: 0.4,
+      segments: 112,
+    }
+    const storage = memoryStorage()
+    storage.setItem('mini-bases.workspace', JSON.stringify({ version: 30, workspace: { ...saved, counter: axle } }))
+
+    expect(loadWorkspace(storage).counter).toEqual({
+      ...saved.counter,
+      size: 42,
+      faces: 12,
+      first: 1,
+      countDown: true,
+      digits: 'raised',
+      relief: 0.7,
+      mark: 'arrows',
+      pointerFilament: 3,
+    })
+  })
+
+  it('gives the counter the shared magnet size', () => {
+    const workspace = defaultWorkspace()
+    const shared = { ...workspace.shared, magnets: { ...workspace.shared.magnets, diameter: 6, thickness: 3 } }
+
+    expect(synchronizeWorkspace({ ...workspace, shared }).counter.magnets).toMatchObject({ diameter: 6, thickness: 3 })
+  })
+
+  it('widens and enlarges the drums to take thick or wide shared magnets', () => {
+    const workspace = defaultWorkspace()
+    const shared = { ...workspace.shared, magnets: { ...workspace.shared.magnets, diameter: 20, thickness: 6 } }
+    const counter = { ...workspace.counter, drumWidth: 7, size: 30 }
+    const fitted = synchronizeWorkspace({ ...workspace, shared, counter }).counter
+
+    expect(fitted.drumWidth).toBeCloseTo(7.1, 6)
+    expect(fitted.size).toBeGreaterThan(30)
+  })
+
+  it.each([
+    [7, 8],
+    [21, 20],
+    [5, 6],
+  ])('rounds %s numbers per drum to an even %s', (faces, kept) => {
+    const workspace = defaultWorkspace()
+
+    expect(synchronizeWorkspace({ ...workspace, counter: { ...workspace.counter, faces } }).counter.faces).toBe(kept)
+  })
+
   it('refits every size-driven base setting nobody set by hand to a new footprint', () => {
     const workspace = defaultWorkspace()
     const base = synchronizeWorkspace({ ...workspace, base: resized(workspace.base, 65, 65) }).base
@@ -623,7 +688,8 @@ describe('resetting settings', () => {
     ['paintRack', (state: WorkspaceState) => state.paintRack],
     ['stem', (state: WorkspaceState) => state.stem],
     ['token', (state: WorkspaceState) => state.token],
-    ['counter', (state: WorkspaceState) => state.counter],
+    // The counter's magnets are the shared ones, which a reset leaves alone.
+    ['counter', ({ counter: { magnets: _shared, ...counter } }: WorkspaceState) => counter],
   ] as const)('restores the %s settings to their defaults', (part, read) => {
     expect(read(resetGenerator(customizedWorkspace(), part))).toEqual(read(defaultWorkspace()))
   })

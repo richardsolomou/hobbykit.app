@@ -1,650 +1,575 @@
 import type { CrossSection, Manifold, ManifoldToplevel, Mat4, Vec3 } from 'manifold-3d'
-import type { Font } from 'opentype.js'
-import { faceArtwork } from './artwork'
 import { buildResult, withOwner, type BuildResult } from './build'
 import { COUNTER_DIGITS } from './counterDigits'
 import { trimNumber } from './outline'
 import { partSegments, previewSegmentsFor } from './quality'
-import type { CounterConfig, CounterPart, CounterPlateFace } from './types'
+import type { CounterConfig, CounterPart, CounterTile } from './types'
 
 /*
- * Each part is built in a frame of its own: the axle and each
- * dial along Z, a plate flat with its socket opening up, its top-row mark towards -X and its feet towards +X.
+ * Two drums of an even number of faces stand on the table either side of a pointer, each resting on a flat with its
+ * count on the flat on top. A magnet sits flush on the axis in each drum's inner end and in each side of the pointer, so
+ * each drum is pulled onto the pointer. A ring of pips on that end, one per face, sits in 45° cone dimples in the
+ * pointer, which centre the drum and hold it `clearance` off; turning a drum lifts its pips out by `click` against the
+ * magnets, so every count clicks into place. Nothing else stands out of an end.
  *
- * Any other number of faces moves every feature of the click radially by `shift`, chosen so the troughs, bulb and
- * arm keep their size and shape round a bigger or smaller axle, and angles along the arm become lengths along it.
+ * The assembly is modelled the way it is used: axis along X, front towards -Y, standing on z = 0. Each drum prints on
+ * its outer end, so its pips and magnet face up, and the pointer on its left face.
  */
 
 const BASE_FACES = 10
 const degrees = (angle: number) => (angle * Math.PI) / 180
 
-/** The axle: round lobes with a round trough between each pair, round a bore the plates' bosses fill. */
-const AXLE_BORE = 5.5
-const LOBE_CENTRE = 8.95
-const LOBE_RADIUS = 1.55
-const TROUGH_CENTRE = 9.9017
-const TROUGH_RADIUS = 1.6305
-/** Hidden inside the lobes and troughs, so only they shape the outline. */
-const AXLE_CORE = 9
-
-const PLATE = 4
-/** Each socket is the axle's own outline, so the axle presses in and cannot turn; this deep, with the boss standing to the plate's face. */
-const SOCKET_DEPTH = 1.8
-const PLATE_RADIUS = 17.2
-/** The raised mark over the top row: out to this radius, this far either side of the middle. */
-const MARK_RADIUS = 18.2
-const MARK_HALF = 5.7
-/** One foot, from where it leaves the disc to the tip the counter stands on; an arch between the feet cuts them apart. */
-const FOOT: [number, number][] = [
-  [10, 14],
-  [17.504, 13.281],
-  [18.38, 11.771],
-]
-const FOOT_TIP = FOOT[2][0]
-const ARCH_CENTRE = 46.262
-const ARCH_RADIUS = 30.257
-/** How far a dial's lowest point stays above the table. */
-const TABLE_CLEARANCE = 0.006
-/** The groove a dial's rib runs in: a straight inner wall, this deep, and an outer wall at 45°. */
-const GROOVE_RADIUS = 13.2
-const GROOVE_DEPTH = 1.37
-/** Artwork on a plate's outer face keeps this far inside its rim, and its second colour fills this deep. */
-const ART_MARGIN = 1.5
-const ART_DEPTH = 0.6
-const ART_TEXT_HEIGHT = 12
-
-/** A dial's height along the axle, rib to narrow end, with its outer face this far above the rib's tip. */
-const DIAL_HALF = 5.25
-const RIB = 1
-const RIB_RADIUS = 13.5
-/** Apothems of a dial, by height: its outer face, where the chamfer meets the drafted faces, and its narrow end. */
-const DIAL_RINGS: [number, number][] = [
-  [-4.25, 16.394545],
-  [-3.055968, 17.47501],
-  [5.25, 16.64349],
-]
-const DIAL_BODY = DIAL_RINGS[2][0] - DIAL_RINGS[0][0]
-/** A dial with an outer dial or another middle one on both sides is straight, flush with the outer dials' narrow ends. */
-const STRAIGHT_RINGS: [number, number][] = [
-  [DIAL_RINGS[0][0], DIAL_RINGS[2][1]],
-  [DIAL_RINGS[2][0], DIAL_RINGS[2][1]],
-]
-const STRAIGHT_MIDDLE = (DIAL_RINGS[0][0] + DIAL_RINGS[2][0]) / 2
-/** How far a face leans in towards the narrow end, as a slope off the axle. */
-const DRAFT = Math.atan((DIAL_RINGS[1][1] - DIAL_RINGS[2][1]) / (DIAL_RINGS[2][0] - DIAL_RINGS[1][0]))
-/** A face's apothem where the dial's frame crosses its middle height. */
-const FACE_MIDDLE = DIAL_RINGS[2][1] + Math.tan(DRAFT) * DIAL_RINGS[2][0]
-
-/**
- * The click: one spring arm inside each dial, a strip between the bore's relief and a slot behind it, ending in a
- * round bulb that drops into the axle's troughs. The bulb sits under the face that shows, a little behind its middle.
- */
-const ARM_INNER = 10.8
-const ARM_OUTER = 11.6
-const ARM_MIDDLE = (ARM_INNER + ARM_OUTER) / 2
-const SLOT_OUTER = 12.6
-const BULB = 1.6
-const BULB_CENTRE = 10.6
-const BULB_CLEAR = 1
-const BULB_LAG = 0.32
-/** The first value's face, round from +X; every other face follows on from it. */
-const FIRST_FACE = -108
-/** Round from the bulb: where the relief under the arm ends, where the slot behind it starts to round off towards the arm's root, and that rounding. */
-const RELIEF_END = -40.88
-const SLOT_ROUNDING = -25.56
-const SLOT_END_CENTRE: [number, number] = [9.8545, -25.557]
-const SLOT_END_RADIUS = 2.7435
-
-/** How far along the face from its middle height the digits are centred, towards the narrow end, and the space between the two digits of a number. */
-const DIGIT_CENTRE = 1.1025
-const DIGIT_GAP = 0.6
-
-/** Cuts start this far outside the face they cut, so no face is left coplanar. */
-const OVERCUT = 0.1
-
-/** How far the outer dials stand off their plates, and half the gap between neighbouring dials. */
-const SEAT_GAP = 0.25
-/** Space an exploded preview leaves between parts along the axle. */
-const EXPLODED_GAP = 2
-
-/** A ten-numbered dial across its flats at its widest, which `size` measures; every other size scales the whole counter from it. */
+/** A ten-faced drum across its flats, which `size` measures, and how much further out each face moves per extra ten faces. */
 export const DEFAULT_COUNTER_SIZE = 34.95
-/** Below this the spring arm is too thin to print and flex. */
+const FACE_GROWTH = 10.6
 export const MIN_COUNTER_SIZE = 27
 export const MAX_COUNTER_SIZE = 60
-export const MAX_COUNTER_DIALS = 4
+/** Two drums, tens and units by default, the pointer between them. */
+export const COUNTER_DRUMS = 2
 export const COUNTER_FACES = [6, 20] as const
 /** Numbers stop at two digits, which is all a face has room for. */
 export const MAX_COUNTER_VALUE = 99
-/** What each fit and depth may be set to, as real distances. */
+export const MAX_COUNTER_DRUM_WIDTH = 24
+
+/** Height of each tile under its raised digit; the 3MF changes filament above it. */
+export const COUNTER_TILE_BASE = 1
+/** How far a tile's digit stands up from its base, which leaves it flush with the face. */
+const TILE_RELIEF = 0.6
+/** Depth of the pocket each tile presses into. */
+export const COUNTER_POCKET = COUNTER_TILE_BASE + TILE_RELIEF
+/** Cuts start this far outside the face they cut, so no face is left coplanar. */
+const OVERCUT = 0.05
+/** Least material between neighbouring cuts. */
+const WALL = 1
+/** Material left round each face's tile pocket, between it and the face's edges. */
+const TILE_WALL = 0.8
+/** Space between a tile's digit and its edge; with the wall, it keeps the digits nearly as large as printed-in ones. */
+const DIGIT_MARGIN = 0.4
+/** Space between a printed-in number and its face's edges, which gives a default face a 9.4mm digit. */
+const NUMBER_MARGIN = 0.98
+/** The digits' outlines are drawn this tall. */
+const DIGIT_OUTLINE_HEIGHT = 9.4
+/** The space between the two digits of a number. */
+const DIGIT_GAP = 0.6
+const MIN_DIGIT_HEIGHT = 3
+/** Radius of the flat top of each pip. */
+const PIP_TIP = 0.3
+/** The pointer's least thickness, wide enough for an arrow at each neighbouring drum; thicker magnets thicken it. */
+const POINTER = 6
+/** Each arrow on the pointer's top: its length along the axis, its width across it, and its gap from the middle. */
+const ARROW_LENGTH = 1.9
+const ARROW_WIDTH = 6
+const ARROW_GAP = 0.5
+/** Space between tiles laid out on their plate. */
+const TILE_SPACING = 3
+/** Preview-only: the gap added either side of the pointer, so seated pips and dimples never meet in one mesh. */
+const PREVIEW_GAP = 0.05
+/** How far an exploded preview lifts each tile clear of its pocket, and spreads the pieces, as a share of a drum's width. */
+const EXPLODED_LIFT = 4
+const EXPLODED_SPREAD = 0.75
+
+/** What each setting may be set to. */
 export const COUNTER_RANGES = {
   relief: [0.2, 1],
   inlay: [0.2, 1.6],
-  pressFit: [0, 0.3],
-  dialClearance: [0.05, 0.3],
-  click: [-0.3, 0.3],
-  leadIn: [0, 0.6],
+  clearance: [0.1, 0.6],
+  click: [0.2, 0.8],
+  insertClearance: [0, 0.2],
 } as const
 
-export const counterScale = ({ size }: Pick<CounterConfig, 'size'>): number => size / DEFAULT_COUNTER_SIZE
-/** Raised digits stop short of the plates' marks, so they never reach past the plates or below their feet. */
-export const maximumCounterRelief = (config: Pick<CounterConfig, 'size' | 'digits'>): number =>
-  config.digits === 'raised'
-    ? Math.min(
-        COUNTER_RANGES.relief[1],
-        Number((Math.floor(((MARK_RADIUS - DIAL_RINGS[1][1]) * counterScale(config)) / 0.05) * 0.05).toFixed(2)),
-      )
-    : COUNTER_RANGES.relief[1]
+type DetentFit = Pick<CounterConfig, 'clearance' | 'click'>
+type MagnetFit = Pick<CounterConfig, 'magnets'>
+type FaceFit = Pick<CounterConfig, 'size' | 'faces'>
+type NumberFit = Pick<CounterConfig, 'faces' | 'first'>
+type DigitFit = Pick<CounterConfig, 'digits' | 'relief' | 'inlay'>
 
-/** The shape of the click and dials for a number of faces, at the default size. */
-function faceGeometry(faces: number) {
-  const pitch = 360 / faces
-  const shift = BULB_CENTRE * (faces / BASE_FACES - 1)
-  /** Turns angles round a ten-faced dial's arm into the same lengths round this one. */
-  const along = ARM_MIDDLE / (ARM_MIDDLE + shift)
-  const corner = (apothem: number) => (apothem + shift) / Math.cos(degrees(pitch / 2))
+/** A pip stands the seated gap plus the click, so turning a drum lifts it off its neighbour by `click`. */
+const pipHeight = (config: DetentFit) => config.clearance + config.click
+/** Pips and dimples are 45° cones, so a pip's radius at its end is its tip plus its height. */
+const pipRadius = (config: DetentFit) => PIP_TIP + pipHeight(config)
+const magnetPocket = ({ magnets }: MagnetFit) => ({
+  radius: (magnets.diameter + magnets.clearance) / 2,
+  depth: magnets.thickness + magnets.depthClearance,
+})
+/** The pointer takes a magnet in each face, with a wall between the two pockets. */
+const pointerThickness = (config: MagnetFit) => Math.max(POINTER, 2 * magnetPocket(config).depth + WALL)
+/** How deep the digits reach into a face. */
+const digitDepth = (config: DigitFit) =>
+  config.digits === 'tiles'
+    ? COUNTER_POCKET
+    : config.digits === 'inlaid'
+      ? config.relief + config.inlay
+      : config.digits === 'engraved'
+        ? config.relief
+        : 0
+/** How far raised digits stand off their faces. */
+const raisedBy = (config: Pick<CounterConfig, 'digits' | 'relief'>) => (config.digits === 'raised' ? config.relief : 0)
+const marginFor = ({ digits }: Pick<CounterConfig, 'digits'>) => (digits === 'tiles' ? TILE_WALL + DIGIT_MARGIN : NUMBER_MARGIN)
+
+/** A drum's shape for its size and number of faces. */
+function faceGeometry({ size, faces }: FaceFit) {
+  const half = Math.PI / faces
+  const apothem = size / 2 + (FACE_GROWTH * (faces / BASE_FACES - 1) * size) / DEFAULT_COUNTER_SIZE
+  const corner = apothem / Math.cos(half)
   return {
-    pitch,
-    shift,
-    along,
-    bulbAngle: FIRST_FACE - BULB_LAG * along,
+    pitch: 360 / faces,
+    apothem,
     corner,
-    /** A face's width at the dial's widest, against a ten-faced dial's. */
-    widthRatio: ((DIAL_RINGS[1][1] + shift) * Math.tan(degrees(pitch / 2))) / (DIAL_RINGS[1][1] * Math.tan(degrees(18))),
+    /** Half a face's width across it. */
+    halfFace: apothem * Math.tan(half),
+    /** How far the drum reaches front and back: to a corner when one points that way, otherwise to a side flat. */
+    halfLength: faces % 4 === 2 ? corner : apothem,
   }
 }
 
-/** Each face's number, from the first value's face round, backwards when counting down. */
-function faceValues({ faces, first, countDown }: Pick<CounterConfig, 'faces' | 'first' | 'countDown'>) {
-  const { pitch } = faceGeometry(faces)
-  return Array.from({ length: faces }, (_face, i) => ({ value: first + i, angle: FIRST_FACE + (countDown ? -1 : 1) * i * pitch }))
-}
+/** Each face's number, from the top face round. */
+const faceValues = ({ faces, first }: NumberFit) => Array.from({ length: faces }, (_face, i) => first + i)
 
+// Each digit stands upright read from the front, its top towards +Y and its width along the axis as X.
+const DIGIT_RINGS = COUNTER_DIGITS.map((rings) => rings.map((ring) => ring.map(([u, v]): [number, number] => [v, -u])))
 const extent = (rings: readonly (readonly (readonly [number, number])[])[], axis: 0 | 1) => {
   const values = rings.flat().map((point) => point[axis])
   return [Math.min(...values), Math.max(...values)] as const
 }
-/** The room a number has on a ten-faced dial's face: across it, which is a digit's height, and along it. */
-const NUMBER_ACROSS = 9.4
-const NUMBER_ALONG = 7.5
-
-/** A number's outline from the digits, side by side along the face and centred on its middle. */
+/** A number's outline at the outlines' height, its digits side by side along the axis and centred on its middle. */
 function numberRings(value: number): [number, number][][] {
   const glyphs = String(value)
     .split('')
-    .map((digit) => COUNTER_DIGITS[Number(digit)])
-  if (glyphs.length === 1) return glyphs[0].map((ring) => ring.map(([u, v]): [number, number] => [u, v]))
-  const widths = glyphs.map((rings) => extent(rings, 1))
+    .map((digit) => DIGIT_RINGS[Number(digit)])
+  const widths = glyphs.map((rings) => extent(rings, 0))
   let cursor = -(widths.reduce((total, [low, high]) => total + high - low, 0) + DIGIT_GAP * (glyphs.length - 1)) / 2
   return glyphs.flatMap((rings, i) => {
     const offset = cursor - widths[i][0]
     cursor += widths[i][1] - widths[i][0] + DIGIT_GAP
-    return rings.map((ring) => ring.map(([u, v]): [number, number] => [u, v + offset]))
+    return rings.map((ring) => ring.map(([x, y]): [number, number] => [x + offset, y]))
   })
 }
+/** The longest number's length along the axis over its height. */
+const numbersLength = (config: NumberFit) =>
+  Math.max(
+    ...faceValues(config).map((value) => {
+      const [low, high] = extent(numberRings(value), 0)
+      return (high - low) / DIGIT_OUTLINE_HEIGHT
+    }),
+  )
 
-/** Every face's number, all shrunk alike until the widest fits the room a face has. */
-function dialNumbers(config: Pick<CounterConfig, 'faces' | 'first' | 'countDown'>) {
-  const numbers = faceValues(config).map(({ value, angle }) => ({ angle, rings: numberRings(value) }))
-  const across = Math.max(...numbers.map(({ rings }) => extent(rings, 0)[1] - extent(rings, 0)[0]))
-  const along = Math.max(...numbers.map(({ rings }) => extent(rings, 1)[1] - extent(rings, 1)[0]))
-  const scale = Math.min(1, NUMBER_ALONG / along, (NUMBER_ACROSS * faceGeometry(config.faces).widthRatio) / across)
-  return numbers.map(({ angle, rings }) => ({
-    angle,
-    rings: rings.map((ring) => ring.map(([u, v]): [number, number] => [u * scale, v * scale])),
-  }))
-}
-
-/** Which way a dial's narrow end points along Z, or 0 for a straight dial. */
-type DialSide = 1 | -1 | 0
-
-/** The face at `angle`, for a dial whose narrow end is towards `side` along Z: across it, along it towards the narrow end, out of it, and the middle of its number. */
-function faceFrame(side: DialSide, angle: number, shift: number) {
-  const face = degrees(angle)
-  if (side === 0) {
-    const middle = STRAIGHT_RINGS[0][1] + shift
-    return {
-      across: [-Math.sin(face), Math.cos(face), 0] as Vec3,
-      along: [0, 0, 1] as Vec3,
-      normal: [Math.cos(face), Math.sin(face), 0] as Vec3,
-      origin: [middle * Math.cos(face), middle * Math.sin(face), STRAIGHT_MIDDLE] as Vec3,
-    }
-  }
-  const tilt = side * DRAFT
-  const normal: Vec3 = [Math.cos(tilt) * Math.cos(face), Math.cos(tilt) * Math.sin(face), Math.sin(tilt)]
-  const across: Vec3 = [-Math.sin(face), Math.cos(face), 0]
-  const along: Vec3 = [-Math.sin(tilt) * Math.cos(face), -Math.sin(tilt) * Math.sin(face), Math.cos(tilt)]
-  const middle = FACE_MIDDLE + shift
-  const origin = [0, 1, 2].map(
-    (axis) => [middle * Math.cos(face), middle * Math.sin(face), 0][axis] + side * DIGIT_CENTRE * along[axis],
-  ) as Vec3
-  return { across, along, normal, origin }
-}
-
-type ReachConfig = Pick<CounterConfig, 'faces' | 'first' | 'countDown' | 'digits' | 'relief' | 'size'>
-/** How far a dial reaches from the axle, turned as assembled: across the counter, up and down, by its corners or the tops of raised digits. */
-function dialReach(config: ReachConfig) {
-  const geometry = faceGeometry(config.faces)
-  const turn = degrees(180 - geometry.bulbAngle)
-  const points: [number, number][] = Array.from({ length: config.faces }, (_corner, i) => {
-    const angle = degrees(FIRST_FACE + geometry.pitch / 2 + i * geometry.pitch)
-    const radius = geometry.corner(DIAL_RINGS[1][1])
-    return [radius * Math.cos(angle), radius * Math.sin(angle)]
-  })
-  if (config.digits === 'raised') {
-    const height = config.relief / counterScale(config)
-    for (const side of [1, -1, 0] as const) {
-      for (const { angle, rings } of dialNumbers(config)) {
-        const { across, along, normal, origin } = faceFrame(side, angle, geometry.shift)
-        for (const [u, v] of rings.flat()) {
-          points.push([0, 1].map((axis) => origin[axis] + u * across[axis] + v * along[axis] + height * normal[axis]) as [number, number])
-        }
-      }
-    }
-  }
-  const turned = points.map(([x, y]) => [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)])
+/** The room a face gives its number, across the face and along the axis, and the tile pocket's half sizes. */
+function numberRoom(config: FaceFit & Pick<CounterConfig, 'drumWidth' | 'digits'>) {
+  const { halfFace } = faceGeometry(config)
+  const margin = marginFor(config)
   return {
-    across: Math.max(...turned.map(([, y]) => Math.abs(y))),
-    up: Math.max(...turned.map(([x]) => -x)),
-    down: Math.max(...turned.map(([x]) => x)),
+    across: 2 * (halfFace - margin),
+    along: config.drumWidth - 2 * margin,
+    pocketX: config.drumWidth / 2 - TILE_WALL,
+    pocketY: halfFace - TILE_WALL,
   }
 }
+/** How tall every number is: all alike, as large as the longest allows. */
+function numberHeight(config: FaceFit & NumberFit & Pick<CounterConfig, 'drumWidth' | 'digits'>) {
+  const room = numberRoom(config)
+  return Math.min(room.across, room.along / numbersLength(config))
+}
 
-/** Where the counter stands: the feet's tips, far enough out that no dial reaches the table. */
-const footTip = (config: ReachConfig) => Math.max(FOOT_TIP + faceGeometry(config.faces).shift, dialReach(config).down + TABLE_CLEARANCE)
+/** The narrowest drum that gives its numbers room and keeps a wall behind its magnets. */
+export function minimumCounterDrumWidth(config: MagnetFit & NumberFit & Pick<CounterConfig, 'digits'>): number {
+  const magnets = magnetPocket(config).depth + WALL
+  return Math.ceil(Math.max(2 * marginFor(config) + MIN_DIGIT_HEIGHT * numbersLength(config), magnets) * 10 - 1e-6) / 10
+}
+
+/** The thickest magnet a drum holds with a wall behind its pocket. */
+export const maximumCounterMagnetThickness = (config: Pick<CounterConfig, 'drumWidth' | 'magnets'>): number =>
+  Math.floor((config.drumWidth - WALL - config.magnets.depthClearance) * 10 + 1e-6) / 10
+
+/** The pips ring each end this far from the axis, as far out as the digits allow. */
+const pipBearing = (config: FaceFit & DetentFit & DigitFit) => faceGeometry(config).apothem - digitDepth(config) - WALL - pipRadius(config)
 
 /**
- * Between the plates' inner faces, and each dial's position: its left end, which way its narrow end points, and
- * whether it has a rib to run in a plate's groove. The two outer dials lean in to meet, and any between them, or a lone
- * dial, is straight; a lone dial's rib is on its left end alone, since a rib on both ends would leave it nothing flat to print on.
+ * Large enough for a readable number and the pointer's mark on each face, and for a ring of dimples round the magnet
+ * that touch neither each other nor its pocket.
  */
-function arrangement({ dials }: Pick<CounterConfig, 'dials'>) {
-  const span = dials * DIAL_BODY + 2 * SEAT_GAP + 2 * SEAT_GAP * (dials - 1)
-  const axleLength = span + 2 * SOCKET_DEPTH
-  const placed = Array.from({ length: dials }, (_dial, i) => {
-    const last = dials > 1 && i === dials - 1
-    const left = -span / 2 + SEAT_GAP + i * (DIAL_BODY + 2 * SEAT_GAP)
-    const side: DialSide = last ? -1 : i === 0 && dials > 1 ? 1 : 0
-    return {
-      left,
-      side,
-      rib: i === 0 || last,
-      /** From the dial's frame to its place along the axle. */
-      offset: left - (last ? -DIAL_RINGS[2][0] : DIAL_RINGS[0][0]),
-      group: 2 * i < dials ? ('left' as const) : ('right' as const),
-    }
-  })
-  /** Exploded, each half of the dials slides clear of the axle's end, and each plate clear of its outermost dial. */
-  const leftDials = placed.filter(({ group }) => group === 'left')
-  const rightDials = placed.filter(({ group }) => group === 'right')
-  const leftShift = Math.max(...leftDials.map(({ left }) => left + DIAL_BODY)) + axleLength / 2 + EXPLODED_GAP
-  const rightShift = rightDials.length > 0 ? axleLength / 2 + EXPLODED_GAP - Math.min(...rightDials.map(({ left }) => left)) : 0
-  const leftPlateShift = -span / 2 - (placed[0].left - RIB - leftShift - EXPLODED_GAP)
-  const rightPlateShift =
-    rightDials.length > 0
-      ? Math.max(...rightDials.map(({ left }) => left + DIAL_BODY)) + RIB + rightShift + EXPLODED_GAP - span / 2
-      : axleLength / 2 + EXPLODED_GAP - span / 2
-  return { span, axleLength, placed, leftShift, rightShift, leftPlateShift, rightPlateShift }
+export function minimumCounterSize(config: FaceFit & DetentFit & DigitFit & MagnetFit & Pick<CounterConfig, 'mark'>): number {
+  const radius = pipRadius(config)
+  const half = Math.PI / config.faces
+  const bearing = Math.max(magnetPocket(config).radius + WALL + radius, (2 * radius + WALL) / (2 * Math.sin(half)))
+  const apothem = bearing + radius + WALL + digitDepth(config)
+  const halfFace = (Math.max(MIN_DIGIT_HEIGHT, config.mark === 'none' ? 0 : ARROW_WIDTH) / 2 + marginFor(config)) / Math.tan(half)
+  const perSize = 0.5 + (FACE_GROWTH * (config.faces / BASE_FACES - 1)) / DEFAULT_COUNTER_SIZE
+  return Math.max(MIN_COUNTER_SIZE, Math.max(apothem, halfFace) / perSize)
 }
-
-/** Across the counter's widest part, which sets its curve segments. */
-export const counterExportSize = (config: Pick<CounterConfig, 'size' | 'faces'>): number =>
-  2 * faceGeometry(config.faces).corner(DIAL_RINGS[1][1]) * counterScale(config)
-
-export function counterParts(
-  config: Pick<CounterConfig, 'dials' | 'plateFilament'>,
-): { part: CounterPart; name: string; dial?: number; filament?: 3; settings?: Record<string, string> }[] {
-  const plates = config.plateFilament === 3 ? { filament: 3 as const } : {}
-  return [
-    // The axle prints on an end, which then presses into a socket, so it keeps its first layer from spreading.
-    { part: 'axle', name: 'axle', settings: { elefant_foot_compensation: '0.3' } },
-    { part: 'left', name: 'left-plate', ...plates },
-    { part: 'right', name: 'right-plate', ...plates },
-    ...Array.from({ length: config.dials }, (_dial, i) => ({
-      part: 'dial' as const,
-      name: config.dials === 1 ? 'dial' : `dial-${i + 1}`,
-      dial: i,
-    })),
-  ]
-}
-
-const blankFace = (): CounterPlateFace => ({ text: '', image: null, threshold: 0.5, invert: false })
 
 export function defaultCounterConfig(): CounterConfig {
   return {
     kind: 'counter',
     size: DEFAULT_COUNTER_SIZE,
-    dials: 2,
+    drumWidth: 12,
     faces: 10,
     first: 0,
     countDown: false,
     digits: 'inlaid',
     relief: 0.4,
     inlay: 0.8,
-    mark: 'bar',
-    left: blankFace(),
-    right: blankFace(),
-    plateFilament: 1,
-    pressFit: 0,
-    dialClearance: 0.1,
-    click: 0,
-    leadIn: 0,
-    segments: previewSegmentsFor(2 * faceGeometry(10).corner(DIAL_RINGS[1][1])),
+    insertClearance: 0.05,
+    mark: 'arrows',
+    pointerFilament: 1,
+    clearance: 0.2,
+    click: 0.4,
+    magnets: { diameter: 5, thickness: 2, clearance: 0.2, depthClearance: 0.1 },
+    segments: previewSegmentsFor(counterExportSize({ size: DEFAULT_COUNTER_SIZE, faces: 10 })),
   }
 }
 
-/** What the dials count, as a reader would write it: 00–99 for ten numbers from 0, or each dial's own run of numbers. */
-export function counterRange(config: Pick<CounterConfig, 'dials' | 'faces' | 'first' | 'countDown'>, dash = '–'): string {
-  if (config.faces === 10 && config.first === 0) return `${'0'.repeat(config.dials)}${dash}${'9'.repeat(config.dials)}`
+/** What the drums count, as a reader would write it: 00–99 for ten numbers from 0, or each drum's own run of numbers. */
+export function counterRange(config: Pick<CounterConfig, 'faces' | 'first' | 'countDown'>, dash = '–'): string {
+  if (config.faces === 10 && config.first === 0 && !config.countDown) return `00${dash}99`
   const last = config.first + config.faces - 1
-  return `${config.dials > 1 ? `${config.dials}×` : ''}${config.first}${dash}${last}`
+  return `2×${config.countDown ? `${last}${dash}${config.first}` : `${config.first}${dash}${last}`}`
 }
 
-export function counterName(config: Pick<CounterConfig, 'size' | 'dials' | 'faces' | 'first' | 'countDown'>): string {
-  const original = config.dials === 2 && config.faces === 10 && config.first === 0
+export function counterName(config: Pick<CounterConfig, 'size' | 'faces' | 'first' | 'countDown'>): string {
+  const original = config.faces === 10 && config.first === 0 && !config.countDown
   return `counter-${original ? '' : `${counterRange(config, '-').replace('×', 'x')}-`}${trimNumber(config.size)}mm`
 }
 
-/** The assembly's extents, axle along X, standing on its feet at Z = 0. */
-export function counterLayout(config: Pick<CounterConfig, 'size' | 'exploded' | 'dials' | 'mark' | ReachKeys>) {
-  const scale = counterScale(config)
-  const { span, leftPlateShift, rightPlateShift } = arrangement(config)
-  const reach = dialReach(config)
-  const { shift } = faceGeometry(config.faces)
-  const spread = config.exploded ? leftPlateShift + rightPlateShift : 0
+/** Across the counter's widest part, which sets its curve segments. */
+export function counterExportSize(config: FaceFit): number {
+  return 2 * faceGeometry(config).corner
+}
+
+/** The tiles to print: every face of every drum, and the pointer's mark. */
+function tileList({ faces, mark, digits }: Pick<CounterConfig, 'faces' | 'mark' | 'digits'>) {
+  if (digits !== 'tiles') return []
+  return [
+    ...Array.from({ length: COUNTER_DRUMS }, (_drum, drum) =>
+      Array.from({ length: faces }, (_face, face) => ({ tile: face as CounterTile, drum: drum as number | undefined })),
+    ).flat(),
+    ...(mark === 'none' ? [] : [{ tile: 'mark' as CounterTile, drum: undefined }]),
+  ]
+}
+
+/** The parts to print: the drums and pointer, then the tiles as one plate or each tile on its own. */
+export function counterParts(
+  config: Pick<CounterConfig, 'faces' | 'first' | 'mark' | 'digits' | 'pointerFilament'>,
+  tiles: 'each' | 'plate' = 'plate',
+): { part: CounterPart; name: string; drum?: number; tile?: CounterTile; filament?: 3 }[] {
+  const parts: { part: CounterPart; name: string; drum?: number; tile?: CounterTile; filament?: 3 }[] = [
+    ...Array.from({ length: COUNTER_DRUMS }, (_drum, drum) => ({ part: 'drum' as const, name: `drum-${drum + 1}`, drum })),
+    { part: 'pointer', name: 'pointer', ...(config.pointerFilament === 3 ? { filament: 3 as const } : {}) },
+  ]
+  const list = tileList(config)
+  if (list.length === 0) return parts
+  if (tiles === 'plate') return [...parts, { part: 'tiles', name: 'tiles' }]
+  const values = faceValues(config)
+  return [
+    ...parts,
+    ...list.map(({ tile, drum }) => ({
+      part: 'tiles' as const,
+      name: tile === 'mark' ? 'tile-mark' : `tile-${drum! + 1}-${values[tile]}`,
+      tile,
+    })),
+  ]
+}
+
+export interface CounterTilePlacement {
+  tile: CounterTile
+  drum?: number
+  /** The tile base's lower-left corner, with the plate's at the origin. */
+  x: number
+  y: number
+}
+
+/** Every tile lies face up: a row of faces for each drum, then the mark. */
+export function counterTileLayout(config: CounterConfig): CounterTilePlacement[] {
+  const room = numberRoom(config)
+  const across = 2 * (room.pocketX - config.insertClearance) + TILE_SPACING
+  const down = 2 * (room.pocketY - config.insertClearance) + TILE_SPACING
+  return tileList(config).map(({ tile, drum }) =>
+    tile === 'mark' ? { tile, x: 0, y: 0 } : { tile, drum, x: tile * across, y: (COUNTER_DRUMS - drum!) * down },
+  )
+}
+
+/** Where each piece stands along the axis, left to right: a drum, the pointer, a drum. */
+function arrangement(config: CounterConfig) {
+  const gap = config.clearance + PREVIEW_GAP + (config.exploded ? EXPLODED_SPREAD * config.drumWidth : 0)
+  const thickness = pointerThickness(config)
+  const reach = thickness / 2 + gap + config.drumWidth / 2
   return {
-    width: scale * (span + 2 * PLATE + spread),
-    length: scale * 2 * reach.across,
-    height: scale * (footTip(config) + Math.max(config.mark === 'none' ? 0 : MARK_RADIUS + shift, PLATE_RADIUS + shift, reach.up)),
-    minZ: 0,
+    length: 2 * (config.drumWidth + gap) + thickness,
+    pieces: [
+      { drum: 0, centre: -reach },
+      { drum: undefined, centre: 0 },
+      { drum: 1, centre: reach },
+    ],
   }
 }
-type ReachKeys = 'faces' | 'first' | 'countDown' | 'digits' | 'relief'
+
+/** The assembly's extents, which grow to take in an exploded view's spread pieces and lifted tiles. */
+export function counterLayout(config: CounterConfig) {
+  const { apothem, halfLength, corner, pitch } = faceGeometry(config)
+  const lift = config.exploded && config.digits === 'tiles' ? EXPLODED_LIFT : 0
+  const raised = raisedBy(config)
+  // Raised numbers reach out past a face's middle by their own height, front and back, on the faces that lean that way.
+  const half = numberHeight(config) / 2
+  const numbersReach =
+    raised > 0
+      ? Math.max(
+          ...Array.from({ length: config.faces }, (_face, k) => {
+            const angle = degrees(k * pitch)
+            return (apothem + raised) * Math.abs(Math.sin(angle)) + half * Math.abs(Math.cos(angle))
+          }),
+        )
+      : 0
+  return {
+    width: arrangement(config).length,
+    length: 2 * (lift > 0 ? corner + lift : Math.max(halfLength, numbersReach)),
+    height: 2 * (apothem + raised + lift),
+    minZ: -lift,
+  }
+}
 
 const mat4 = (x: Vec3, y: Vec3, z: Vec3, t: Vec3 = [0, 0, 0]): Mat4 => [...x, 0, ...y, 0, ...z, 0, ...t, 1] as Mat4
-/** From a part's own frame to the assembly's: its Z along the axle, and its -X up, standing on feet whose tips are `tip` from the axle. */
-const alongAxle = (offset: number, tip: number): Mat4 => mat4([0, 0, -1], [0, 1, 0], [1, 0, 0], [offset, 0, tip])
-const reversed = (offset: number, tip: number): Mat4 => mat4([0, 0, -1], [0, -1, 0], [-1, 0, 0], [offset, 0, tip])
-const asBuilt = mat4([1, 0, 0], [0, 1, 0], [0, 0, 1])
-const upsideDown = mat4([1, 0, 0], [0, -1, 0], [0, 0, -1])
+/** Lays a section drawn in the YZ plane, extruded along Z, along X: (y, z, h) becomes (h, y, z). */
+const ALONG_X = mat4([0, 1, 0], [0, 0, 1], [1, 0, 0])
+/** A positive angle rolls the top of a drum towards the front, which is -Y. */
+const rollX = (angle: number): Mat4 => {
+  const a = degrees(angle)
+  return mat4([1, 0, 0], [0, Math.cos(a), Math.sin(a)], [0, -Math.sin(a), Math.cos(a)])
+}
+/** A drum or the pointer laid on its end towards -X, or on its end towards +X. */
+const DOWN_LEFT = mat4([0, 0, 1], [0, 1, 0], [-1, 0, 0])
+const DOWN_RIGHT = mat4([0, 0, -1], [0, 1, 0], [1, 0, 0])
 
-/**
- * Built at the default size and then scaled, so every fit and depth, which are real distances, is first shrunk by
- * the scale the model then gains.
- */
-export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig, font?: Font): BuildResult {
+export function buildCounter(wasm: ManifoldToplevel, config: CounterConfig): BuildResult {
   const { CrossSection, Manifold } = wasm
-  const scale = counterScale(config)
-  const [pressFit, dialClearance, click, relief, inlay, leadIn, artDepth] = [
-    config.pressFit,
-    config.dialClearance,
-    config.click,
-    config.relief,
-    config.inlay,
-    config.leadIn,
-    ART_DEPTH,
-  ].map((distance) => distance / scale)
-  const geometry = faceGeometry(config.faces)
-  const { pitch, shift, along } = geometry
-  const { span, axleLength, placed: dials, leftShift, rightShift, leftPlateShift, rightPlateShift } = arrangement(config)
-  const tip = footTip(config)
+
   return withOwner((own) => {
-    if (config.size < MIN_COUNTER_SIZE - 1e-6) throw new Error('The dials are too small for their spring arms — enlarge them')
-    if (config.dialClearance <= 0) throw new Error('The dials need clearance to turn')
-    if (config.relief > maximumCounterRelief(config) + 1e-6) throw new Error('Raised digits would stand past the plates — lower them')
+    if (config.faces % 2 !== 0) throw new Error('A drum needs an even number of faces, so it has a flat on top and one underneath')
     if (config.first + config.faces - 1 > MAX_COUNTER_VALUE)
       throw new Error(`Numbers stop at ${MAX_COUNTER_VALUE} — start lower or use fewer faces`)
-    const segmentsFor = partSegments(2 * geometry.corner(DIAL_RINGS[1][1]), config.segments)
-    const circle = (radius: number, [x, y]: [number, number] = [0, 0]) =>
-      own(own(CrossSection.circle(radius, segmentsFor(2 * radius, 24))).translate([x, y]))
-    const polar = (radius: number, angle: number): [number, number] => [
-      radius * Math.cos(degrees(angle)),
-      radius * Math.sin(degrees(angle)),
-    ]
-    const union = (sections: CrossSection[]) => own(CrossSection.union(sections))
-    const sector = (inner: number, outer: number, from: number, to: number) => {
-      const steps = Math.max(2, Math.ceil((segmentsFor(2 * outer, 24) * Math.abs(to - from)) / 360))
-      const arc = (radius: number) => Array.from({ length: steps + 1 }, (_point, i) => polar(radius, from + ((to - from) * i) / steps))
-      return own(CrossSection.ofPolygons([[...arc(outer), ...arc(inner).toReversed()]], 'NonZero'))
-    }
-    const prism = (section: CrossSection, from: number, to: number) => own(own(section.extrude(to - from)).translate([0, 0, from]))
-    const revolved = (points: [number, number][]) =>
-      own(own(CrossSection.ofPolygons([points], 'NonZero')).revolve(segmentsFor(2 * points[0][0], 48)))
+    if (config.drum !== undefined && !(Number.isInteger(config.drum) && config.drum >= 0 && config.drum < COUNTER_DRUMS))
+      throw new Error(`The counter has no drum ${config.drum + 1}`)
+    if (config.clearance <= 0) throw new Error('The drums need clearance to turn')
+    if (config.click <= 0) throw new Error('The click must be more than 0')
+    if (config.size < minimumCounterSize(config) - 1e-6)
+      throw new Error('The drums are too small for their numbers and magnets — enlarge them')
+    if (config.magnets.thickness > maximumCounterMagnetThickness(config) + 1e-6)
+      throw new Error('The magnets are too thick for the drums — widen them or use thinner magnets')
+    if (config.insertClearance < 0) throw new Error('Tiles need a clearance of zero or more')
+    const height = numberHeight(config)
+    if (height < MIN_DIGIT_HEIGHT - 1e-6) throw new Error('The numbers would be too small to read — widen or enlarge the drums')
 
-    // A trough under the top of the counter, at 180°, and the lobes halfway between.
-    const troughs = Array.from({ length: config.faces }, (_trough, i) => 180 + i * pitch)
-    const axleOutline = own(
-      union([
-        circle(AXLE_CORE + shift),
-        ...troughs.map((angle) => circle(LOBE_RADIUS, polar(LOBE_CENTRE + shift, angle + pitch / 2))),
-      ]).subtract(union(troughs.map((angle) => circle(TROUGH_RADIUS, polar(TROUGH_CENTRE + shift, angle))))),
-    )
-    const axleTip = LOBE_CENTRE + LOBE_RADIUS + shift
-    const axleBore = (AXLE_BORE * (TROUGH_CENTRE - TROUGH_RADIUS + shift)) / (TROUGH_CENTRE - TROUGH_RADIUS)
-    /** `outline` from `from` up to `to`, scaled about the axis so its lobes' tips move `grow` outwards on the way, which slopes them at 45°. */
-    const flared = (outline: CrossSection, from: number, to: number, outer: number, grow: number) =>
-      own(own(outline.extrude(to - from, 0, 0, [(outer + grow) / outer, (outer + grow) / outer])).translate([0, 0, from]))
-    const axleBody =
-      leadIn > 0
-        ? own(
-            Manifold.union([
-              prism(axleOutline, -axleLength / 2 + leadIn, axleLength / 2 - leadIn),
-              flared(axleOutline, axleLength / 2 - leadIn, axleLength / 2, axleTip, -leadIn),
-              own(flared(axleOutline, axleLength / 2 - leadIn, axleLength / 2, axleTip, -leadIn).mirror([0, 0, 1])),
-            ]),
-          )
-        : prism(axleOutline, -axleLength / 2, axleLength / 2)
-    const axle = own(axleBody.subtract(prism(circle(axleBore), -axleLength / 2 - 1, axleLength / 2 + 1)))
+    const { drumWidth: width, faces } = config
+    const { pitch, apothem, corner, halfLength } = faceGeometry(config)
+    const room = numberRoom(config)
+    const thickness = pointerThickness(config)
+    const relief = raisedBy(config)
+    const segmentsFor = partSegments(2 * corner, config.segments)
+    const alongX = (solid: Manifold) => own(solid.transform(ALONG_X))
+    const rectangle = (x: number, y: number) => own(CrossSection.square([2 * x, 2 * y], true))
+    const cone = (length: number, low: number, high: number, segments = segmentsFor(2 * Math.max(low, high), 24)) =>
+      own(Manifold.cylinder(length, low, high, segments))
 
-    const plateRadius = PLATE_RADIUS + shift
-    const markRadius = MARK_RADIUS + shift
-    const disc = circle(plateRadius)
-    const markHalf = MARK_HALF * geometry.widthRatio
-    const markOutline = (() => {
-      if (config.mark === 'none') return undefined
-      if (config.mark === 'pointer') {
-        const base = Math.sqrt(plateRadius ** 2 - markHalf ** 2) - 0.5
-        const pointer = own(
-          CrossSection.ofPolygons(
-            [
-              [
-                [-markRadius, 0],
-                [-base, -markHalf],
-                [-base, markHalf],
-              ],
-            ],
-            'NonZero',
-          ),
-        )
-        return own(pointer.subtract(disc))
-      }
-      const band = own(own(CrossSection.square([markRadius + 1, 2 * markHalf])).translate([-markRadius - 1, -markHalf]))
-      return own(own(band.intersect(circle(markRadius))).subtract(disc))
-    })()
-    // The feet keep their shape round a larger or smaller disc, and step further out if a dial would reach the table.
-    const footScale = Math.sqrt(plateRadius ** 2 - (FOOT[0][0] + shift) ** 2) / Math.sqrt(PLATE_RADIUS ** 2 - FOOT[0][0] ** 2)
-    const footOut = tip - (FOOT_TIP + shift)
-    const foot = FOOT.map(([x, y], i): [number, number] => [x + shift + (i > 0 ? footOut : 0), y * footScale])
-    const archRadius =
-      (ARCH_RADIUS * Math.hypot(ARCH_CENTRE - FOOT_TIP, FOOT[2][1] * footScale)) / Math.hypot(ARCH_CENTRE - FOOT_TIP, FOOT[2][1])
-    const feet = own(
-      own(CrossSection.ofPolygons([[...foot, ...foot.map(([x, y]): [number, number] => [x, -y]).toReversed()]], 'NonZero')).subtract(
-        circle(archRadius, [ARCH_CENTRE + shift + footOut, 0]),
-      ),
-    )
-    const groove = revolved([
-      [GROOVE_RADIUS + shift, PLATE / 2 - GROOVE_DEPTH],
-      [GROOVE_RADIUS + shift + GROOVE_DEPTH + OVERCUT, PLATE / 2 + OVERCUT],
-      [GROOVE_RADIUS + shift, PLATE / 2 + OVERCUT],
-    ])
-    const socketOutline =
-      pressFit > 0 ? own(own(axleOutline.offset(pressFit, 'Round', 2, segmentsFor(2 * LOBE_RADIUS, 24))).simplify(1e-3)) : axleOutline
-    const bossRadius = axleBore - pressFit
-    const socketFloor = PLATE / 2 - SOCKET_DEPTH
-    /** A lead-in flares the socket's mouth and chamfers the boss's top, each at 45°, to meet the axle's chamfered ends. */
-    const socket =
-      leadIn > 0
-        ? own(
-            own(
-              Manifold.union([
-                prism(socketOutline, socketFloor, PLATE / 2 + OVERCUT),
-                flared(socketOutline, PLATE / 2 - leadIn, PLATE / 2 + OVERCUT, axleTip + pressFit, leadIn + OVERCUT),
-              ]),
-            ).subtract(
-              own(
-                Manifold.union([
-                  own(
-                    own(
-                      Manifold.cylinder(PLATE / 2 - leadIn - socketFloor + 1, bossRadius, bossRadius, segmentsFor(2 * bossRadius, 24)),
-                    ).translate([0, 0, socketFloor - 1]),
-                  ),
-                  own(
-                    own(Manifold.cylinder(leadIn, bossRadius, bossRadius - leadIn, segmentsFor(2 * bossRadius, 24))).translate([
-                      0,
-                      0,
-                      PLATE / 2 - leadIn,
-                    ]),
-                  ),
-                ]),
-              ),
-            ),
-          )
-        : prism(own(socketOutline.subtract(circle(bossRadius))), socketFloor, PLATE / 2 + OVERCUT)
-    const outer = -PLATE / 2
-    const coloured = config.digits !== 'engraved'
-    /** Each plate's outer face read from outside, upright with the mark at the top. */
-    const plateArt = (face: CounterPlateFace) => {
-      const art = faceArtwork(wasm, own, circle(plateRadius - ART_MARGIN), { ...face, textHeight: ART_TEXT_HEIGHT }, font)
-      if (!art) return undefined
-      return own(own(art.rotate(90)).scale([1, -1]))
-    }
-    const plate = (face: CounterPlateFace) => {
-      const art = plateArt(face)
-      const cuts = [socket, groove, ...(art ? [prism(art, outer - OVERCUT, outer + artDepth)] : [])]
-      const body = own(prism(union([disc, feet]), outer, PLATE / 2).subtract(own(Manifold.union(cuts))))
-      const mark = markOutline && prism(markOutline, outer, PLATE / 2)
-      const artInlay = art && prism(art, outer, outer + artDepth)
-      if (!coloured) return { body: mark ? own(Manifold.union([body, mark])) : body }
-      const colours = [mark, artInlay].filter((solid) => solid !== undefined)
-      return { body, colour: colours.length > 0 ? own(Manifold.union(colours)) : undefined }
-    }
-    const plates = { left: plate(config.left), right: plate(config.right) }
-
-    const bulbAngle = geometry.bulbAngle
-    const round = (angle: number) => bulbAngle + angle * along
-    const bulbCentre = polar(BULB_CENTRE + shift - click, bulbAngle)
-    // The slot and the relief reach a little into the arm, which is subtracted from them, so only the arm's own edges
-    // bound it, and the slot's two pieces overlap where they meet, so no edge of one ends on an edge of the other.
-    const slot = union([
-      sector(ARM_OUTER + shift - 0.05, SLOT_OUTER + shift, round(SLOT_ROUNDING - 0.5), bulbAngle),
-      own(
-        sector(ARM_OUTER + shift - 0.05, SLOT_OUTER + shift, round(RELIEF_END), round(SLOT_ROUNDING + 0.5)).intersect(
-          circle(SLOT_END_RADIUS, polar(SLOT_END_CENTRE[0] + shift, round(SLOT_END_CENTRE[1]))),
-        ),
-      ),
-    ])
-    const arm = own(
-      // Running past the arm's outer edge, so the one circle that clips it draws that edge along its whole length.
-      union([sector(ARM_INNER + shift, ARM_OUTER + shift + 1, round(RELIEF_END - 1), bulbAngle), circle(BULB, bulbCentre)]).intersect(
-        circle(ARM_OUTER + shift),
-      ),
-    )
-    const boreRadius = axleTip + dialClearance
-    const bore = own(
-      union([
-        circle(boreRadius),
-        sector(boreRadius - 0.01, ARM_INNER + shift + 0.05, round(RELIEF_END), bulbAngle),
-        slot,
-        circle(BULB + BULB_CLEAR, bulbCentre),
-      ]).subtract(arm),
-    )
-    const ring = ([z, apothem]: [number, number]): Vec3[] =>
-      Array.from({ length: config.faces }, (_corner, i) => {
-        const [x, y] = polar(geometry.corner(apothem), FIRST_FACE + pitch / 2 + i * pitch)
-        return [x, y, z]
-      })
-    const rib = revolved([
-      [RIB_RADIUS + shift, -DIAL_HALF],
-      [RIB_RADIUS + shift + RIB, -DIAL_HALF + RIB],
-      [RIB_RADIUS + shift + RIB, -DIAL_HALF + RIB + OVERCUT],
-      [RIB_RADIUS + shift, -DIAL_HALF + RIB + OVERCUT],
-    ])
-    const boreCut = prism(bore, -DIAL_HALF - 1, DIAL_HALF + 1)
-    const dialBody = (rings: [number, number][], ribbed: boolean) => {
-      const hull = own(Manifold.hull(rings.flatMap(ring)))
-      return own((ribbed ? own(Manifold.union([hull, rib])) : hull).subtract(boreCut))
-    }
-
-    const numbers = dialNumbers(config)
-    /** Every number on its face, as a solid from `from` to `to` along the face's normal, for a dial whose narrow end is towards `side` along Z. */
-    const engraved = (side: DialSide, from: number, to: number) =>
-      own(
-        Manifold.union(
-          numbers.map(({ angle, rings }) => {
-            const { across, along: up, normal, origin } = faceFrame(side, angle, shift)
-            const section = own(CrossSection.ofPolygons(rings, 'EvenOdd'))
-            return own(prism(section, from, to).transform(mat4(across, up, normal, origin)))
+    // A drum from x = 0, its inner end, to its width, flats on top and underneath.
+    const polygon = own(
+      CrossSection.ofPolygons(
+        [
+          Array.from({ length: faces }, (_corner, i): [number, number] => {
+            const angle = Math.PI / 2 + Math.PI / faces + (2 * Math.PI * i) / faces
+            return [corner * Math.cos(angle), corner * Math.sin(angle)]
           }),
+        ],
+        'NonZero',
+      ),
+    )
+    const drumBody = alongX(own(polygon.extrude(width)))
+
+    /** The magnet's pocket into an end at x = 0, towards +X, flush with the end. */
+    const pocket = magnetPocket(config)
+    const magnetHole = alongX(own(cone(pocket.depth + OVERCUT, pocket.radius, pocket.radius).translate([0, 0, -OVERCUT])))
+
+    // A cone per face standing from x = -OVERCUT towards +X under the middle of the face, the first under the top one.
+    const radius = pipRadius(config)
+    const bearing = pipBearing(config)
+    // Pips and dimples share one segment count, so a seated pip's facets lie on its dimple's.
+    const pipSegments = segmentsFor(2 * (radius + OVERCUT), 24)
+    const ring = (length: number, base: number, tip: number) => {
+      const one = alongX(own(cone(length + OVERCUT, base + OVERCUT, tip, pipSegments).translate([0, bearing, -OVERCUT])))
+      return own(Manifold.union(Array.from({ length: faces }, (_pip, k) => own(one.transform(rollX(k * pitch))))))
+    }
+    /** Each pip stands from just inside its end, so the two fuse without sharing a face. */
+    const pips = ring(pipHeight(config), radius, PIP_TIP)
+    /** The pips' cone where it meets the neighbour `clearance` off, run on to its apex, so a seated pip bears on it all round. */
+    const dimples = ring(radius - config.clearance, radius - config.clearance, 0)
+    /** What an end that takes a neighbour's pips has cut into it, from x = 0 towards +X. */
+    const socket = own(Manifold.union([dimples, magnetHole]))
+
+    /** The drum right of the pointer, centred on x = 0, its inner end towards -X with its pips; the left one is it mirrored. */
+    const drumShape = own(
+      own(own(Manifold.union([drumBody, own(pips.mirror([1, 0, 0]))])).subtract(magnetHole)).translate([-width / 2, 0, 0]),
+    )
+
+    // The pointer follows the drums' outline above the axis and stands on a base as wide as theirs, as low as their
+    // lowest point.
+    const base = apothem + relief
+    const pointerSection = own(
+      CrossSection.union([
+        own(polygon.intersect(own(own(CrossSection.square([4 * corner, 2 * corner])).translate([-2 * corner, 0])))),
+        own(own(CrossSection.square([2 * halfLength, base])).translate([-halfLength, -base])),
+      ]),
+    )
+    const pointerSockets = own(
+      Manifold.union([own(socket.translate([-thickness / 2, 0, 0])), own(own(socket.mirror([1, 0, 0])).translate([thickness / 2, 0, 0]))]),
+    )
+    const pointerBody = own(own(alongX(own(pointerSection.extrude(thickness))).translate([-thickness / 2, 0, 0])).subtract(pointerSockets))
+
+    // Every number at its outlines' scale, all shrunk alike to the face.
+    const scale = numberHeight(config) / DIGIT_OUTLINE_HEIGHT
+    const numberSections = faceValues(config).map((value) =>
+      own(
+        CrossSection.ofPolygons(
+          numberRings(value).map((outline) => outline.map(([x, y]): [number, number] => [x * scale, y * scale])),
+          'EvenOdd',
         ),
-      )
-    /** Inlaid numbers are engraved and filled below by the second filament; engraved ones are left for paint; raised ones stand on the faces in the second filament. */
-    const dial = ({ side, rib: ribbed }: { side: DialSide; rib: boolean }) => {
-      const shape = dialBody(side === 0 ? STRAIGHT_RINGS : DIAL_RINGS, ribbed)
-      const body = side < 0 ? own(shape.mirror([0, 0, 1])) : shape
-      if (config.digits === 'raised') return { body, colour: engraved(side, 0, relief) }
-      if (config.digits === 'engraved') return { body: own(body.subtract(engraved(side, -relief, OVERCUT))) }
-      return {
-        body: own(body.subtract(engraved(side, -relief - inlay, OVERCUT))),
-        colour: engraved(side, -relief - inlay, -relief),
+      ),
+    )
+    /** The pointer's mark: an arrow at each neighbouring drum, or a bar across its top. */
+    const markSection =
+      config.mark === 'none'
+        ? undefined
+        : config.mark === 'bar'
+          ? rectangle(thickness / 2 - DIGIT_MARGIN, ARROW_WIDTH / 2)
+          : own(
+              CrossSection.ofPolygons(
+                [-1, 1].map((aim) => [
+                  [aim * ARROW_GAP, -ARROW_WIDTH / 2],
+                  [aim * (ARROW_GAP + ARROW_LENGTH), 0],
+                  [aim * ARROW_GAP, ARROW_WIDTH / 2],
+                ]),
+                'NonZero',
+              ),
+            )
+    /** The pointer's tile pocket runs right through it, so its tile is held between the drums. */
+    const markPocketX = thickness / 2 + OVERCUT
+    const markTileX = thickness / 2
+
+    /** Drawn on the face plane, from `from` to `to` out of it along +Z, before it is rolled onto its face. */
+    const prism = (section: CrossSection, from: number, to: number) => own(own(section.extrude(to - from)).translate([0, 0, from]))
+    const shrunk = (section: CrossSection) =>
+      config.insertClearance > 0 ? own(own(section.offset(-config.insertClearance, 'Miter', 2)).simplify(1e-3)) : section
+    /** A tile prints as two parts, its base in the body's filament and its raised mark in the second, which no layer shares. */
+    const tileBase = (x: number) => prism(shrunk(rectangle(x, room.pocketY)), 0, COUNTER_TILE_BASE)
+    const tileMark = (section: CrossSection) => prism(section, COUNTER_TILE_BASE, COUNTER_POCKET)
+    /** What a face loses, and what it gains in the second colour, for a mark drawn with `section` in a tile pocket `pocketX` wide. */
+    const faceMark = (section: CrossSection, pocketX: number): { cut?: Manifold; colour?: Manifold } => {
+      const { relief: depth, inlay } = config
+      switch (config.digits) {
+        case 'tiles':
+          return { cut: prism(rectangle(pocketX, room.pocketY), -COUNTER_POCKET, OVERCUT) }
+        case 'inlaid':
+          return { cut: prism(section, -depth - inlay, OVERCUT), colour: prism(section, -depth - inlay, -depth) }
+        case 'engraved':
+          return { cut: prism(section, -depth, OVERCUT) }
+        case 'raised':
+          return { colour: prism(section, 0, depth) }
       }
     }
-    const scaled = (solid: Manifold) => (scale === 1 ? solid : own(solid.scale(scale)))
-    const platesInThird = config.plateFilament === 3
+    /** Every face's solid rolled onto its face of a drum centred at `centre`, `lift` out from it. */
+    const onDrum = (centre: number, solid: (face: number) => Manifold | undefined, lift = 0) => {
+      const placed = numberSections
+        .map((_section, face) => {
+          const made = solid(face)
+          if (!made) return undefined
+          const turn = rollX((config.countDown ? -1 : 1) * face * pitch)
+          return own(own(made.translate([centre, 0, apothem + lift])).transform(turn))
+        })
+        .filter((made) => made !== undefined)
+      return placed.length > 0 ? own(Manifold.union(placed)) : undefined
+    }
+    const onPointer = (solid: Manifold | undefined, lift = 0) => solid && own(solid.translate([0, 0, apothem + lift]))
+    const faceMarks = numberSections.map((section) => faceMark(section, room.pocketX))
+    const pointerMark = markSection ? faceMark(markSection, markPocketX) : {}
 
-    if (config.part) {
-      const index = config.dial ?? 0
-      if (config.part === 'dial' && !dials[index]) throw new Error(`The counter has no dial ${index + 1}`)
-      const { body, colour, printed } =
-        config.part === 'axle'
-          ? { body: axle, colour: undefined, printed: asBuilt }
-          : config.part === 'dial'
-            ? // Each dial prints with its rib on top, so a leaning dial stands on its narrow end and its faces lean out no more than their draft.
-              { ...dial(dials[index]), printed: dials[index].side < 0 ? asBuilt : upsideDown }
-            : { ...plates[config.part], printed: asBuilt }
-      const laid = own(body.transform(printed))
-      const { min, max } = laid.boundingBox()
-      const shiftTo: Vec3 = [-(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2, -min[2]]
-      return buildResult(scaled(own(laid.translate(shiftTo))), colour && scaled(own(own(colour.transform(printed)).translate(shiftTo))))
+    const without = (body: Manifold, cut: Manifold | undefined) => (cut ? own(body.subtract(cut)) : body)
+    /** Drum `index` from the left, centred on x = 0, its numbers cut and their colour. */
+    const drum = (index: number) => {
+      const placed = index === 1 ? drumShape : own(drumShape.mirror([1, 0, 0]))
+      return {
+        body: without(
+          placed,
+          onDrum(0, (face) => faceMarks[face].cut),
+        ),
+        colour: onDrum(0, (face) => faceMarks[face].colour),
+      }
+    }
+    const pointer = () => ({ body: without(pointerBody, onPointer(pointerMark.cut)), colour: onPointer(pointerMark.colour) })
+
+    /** Each tile, face up, centred on its pocket. */
+    const tileOf = (tile: CounterTile) =>
+      tile === 'mark'
+        ? { base: tileBase(markTileX), mark: tileMark(markSection!) }
+        : { base: tileBase(room.pocketX), mark: tileMark(numberSections[tile]) }
+    const tilePlate = (only?: CounterTile) => {
+      const placed = (only === undefined ? counterTileLayout(config) : [{ tile: only, x: 0, y: 0 }]).map(({ tile, x, y }) => {
+        const { base: bottom, mark } = tileOf(tile)
+        const { min } = bottom.boundingBox()
+        const shift: Vec3 = [x - min[0], y - min[1], 0]
+        return { base: own(bottom.translate(shift)), mark: own(mark.translate(shift)) }
+      })
+      const bases = own(Manifold.union(placed.map(({ base: bottom }) => bottom)))
+      const { min, max } = bases.boundingBox()
+      const centre: Vec3 = [-(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2, 0]
+      return { bases: own(bases.translate(centre)), marks: own(own(Manifold.union(placed.map(({ mark }) => mark))).translate(centre)) }
+    }
+    /** A part and its colour turned as it prints, centred on the plate and standing on it. */
+    const onPlate = (body: Manifold, colour: Manifold | undefined, turn: Mat4) => {
+      const turned = own(body.transform(turn))
+      const { min, max } = turned.boundingBox()
+      const shift: Vec3 = [-(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2, -min[2]]
+      return buildResult(own(turned.translate(shift)), colour && own(own(colour.transform(turn)).translate(shift)))
     }
 
-    const exploded = config.exploded ?? false
-    /** An exploded view with more dials on one side than the other is moved back to the middle. */
-    const centring = exploded ? (leftPlateShift - rightPlateShift) / 2 : 0
-    /** Each dial turned so its bulb drops into the trough under the mark, which puts its first value on top. */
-    const turned = (solid: Manifold) => own(solid.rotate([0, 0, 180 - bulbAngle]))
-    const atPlace = (solid: Manifold | undefined, transform: Mat4, turn = false) =>
-      solid && own((turn ? turned(solid) : solid).transform(transform))
-    const leftAt = alongAxle(centring - span / 2 - PLATE / 2 - (exploded ? leftPlateShift : 0), tip)
-    const rightAt = reversed(centring + span / 2 + PLATE / 2 + (exploded ? rightPlateShift : 0), tip)
-    const bodies: Manifold[] = [own(axle.transform(alongAxle(centring, tip)))]
-    const colours: (Manifold | undefined)[] = []
+    if (config.part === 'tiles') {
+      if (config.digits !== 'tiles') throw new Error('Only press-in tiles print as tiles')
+      if (config.tile === 'mark' && !markSection) throw new Error('The pointer has no mark')
+      const { bases, marks } = tilePlate(config.tile)
+      return buildResult(bases, marks)
+    }
+    if (config.part === 'pointer') {
+      const { body, colour } = pointer()
+      return onPlate(body, colour, DOWN_LEFT)
+    }
+    if (config.part === 'drum') {
+      const index = config.drum ?? 0
+      const { body, colour } = drum(index)
+      return onPlate(body, colour, index === 1 ? DOWN_RIGHT : DOWN_LEFT)
+    }
+
+    const lift = config.exploded ? EXPLODED_LIFT : 0
+    const bodies: Manifold[] = []
+    const colours: Manifold[] = []
     const thirds: Manifold[] = []
-    const leftPlate = [atPlace(plates.left.body, leftAt)!, atPlace(plates.left.colour, leftAt)] as const
-    const rightPlate = [atPlace(plates.right.body, rightAt)!, atPlace(plates.right.colour, rightAt)] as const
-    ;(platesInThird ? thirds : bodies).push(leftPlate[0], rightPlate[0])
-    colours.push(leftPlate[1], rightPlate[1])
-    for (const placement of dials) {
-      const built = dial(placement)
-      const slide = exploded ? (placement.group === 'left' ? -leftShift : rightShift) : 0
-      const at = alongAxle(centring + placement.offset + slide, tip)
-      bodies.push(atPlace(built.body, at, true)!)
-      colours.push(atPlace(built.colour, at, true))
+    const inPocket = (solid: Manifold) => own(solid.translate([0, 0, -COUNTER_POCKET]))
+    for (const { drum: index, centre } of arrangement(config).pieces) {
+      const at = (solid: Manifold) => own(solid.translate([centre, 0, 0]))
+      if (index === undefined) {
+        const { body, colour } = pointer()
+        ;(config.pointerFilament === 3 ? thirds : bodies).push(at(body))
+        if (colour) colours.push(at(colour))
+        if (config.digits === 'tiles' && markSection) {
+          bodies.push(at(onPointer(inPocket(tileBase(markTileX)), lift)!))
+          colours.push(at(onPointer(inPocket(tileMark(markSection)), lift)!))
+        }
+        continue
+      }
+      const { body, colour } = drum(index)
+      bodies.push(at(body))
+      if (colour) colours.push(at(colour))
+      if (config.digits === 'tiles') {
+        bodies.push(onDrum(centre, () => inPocket(tileBase(room.pocketX)), lift)!)
+        colours.push(onDrum(centre, (face) => inPocket(tileMark(numberSections[face])), lift)!)
+      }
     }
-    const seconds = colours.filter((solid) => solid !== undefined)
-    return buildResult(
-      scaled(own(Manifold.union(bodies))),
-      seconds.length > 0 ? scaled(own(Manifold.union(seconds))) : undefined,
-      thirds.length > 0 ? scaled(own(Manifold.union(thirds))) : undefined,
-    )
+    const standing = (solids: Manifold[]) =>
+      solids.length > 0 ? own(own(Manifold.union(solids)).translate([0, 0, apothem + relief])) : undefined
+    return buildResult(standing(bodies)!, standing(colours), standing(thirds))
   })
 }

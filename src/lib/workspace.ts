@@ -16,11 +16,11 @@ import {
   COUNTER_FACES,
   COUNTER_RANGES,
   defaultCounterConfig,
-  MAX_COUNTER_DIALS,
+  MAX_COUNTER_DRUM_WIDTH,
   MAX_COUNTER_SIZE,
   MAX_COUNTER_VALUE,
-  maximumCounterRelief,
-  MIN_COUNTER_SIZE,
+  minimumCounterDrumWidth,
+  minimumCounterSize,
 } from '../core/geometry/counter'
 import type {
   BaseConfig,
@@ -34,7 +34,7 @@ import type {
 } from '../core/geometry/types'
 
 const WORKSPACE_KEY = 'mini-bases.workspace'
-const WORKSPACE_VERSION = 30
+const WORKSPACE_VERSION = 31
 
 const SHAPES = new Set<string>(['round', 'oval', 'pill', 'rect', 'polygon'])
 
@@ -126,7 +126,15 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
   const pins = state.base.pinned.filter((pin) => !(fiveCross && pin === 'ribs'))
   return {
     ...state,
-    counter: fittedCounter(state.counter),
+    counter: fittedCounter({
+      ...state.counter,
+      magnets: {
+        diameter: shared.magnets.diameter,
+        thickness: shared.magnets.thickness,
+        clearance: shared.magnets.clearance,
+        depthClearance: shared.magnets.depthClearance,
+      },
+    }),
     base: fitToSize({
       ...state.base,
       wallThickness: shared.wallThickness,
@@ -158,24 +166,23 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
   }
 }
 
-/** Every counter setting kept within what its controls allow. */
+/** Every counter setting kept within what its controls allow, the drums widened and enlarged to take the shared magnets. */
 function fittedCounter(counter: CounterConfig): CounterConfig {
   const within = (value: number, [min, max]: readonly [number, number]) => Math.min(Math.max(value, min), max)
-  const size = within(counter.size, [MIN_COUNTER_SIZE, MAX_COUNTER_SIZE])
-  const faces = Math.round(within(counter.faces, COUNTER_FACES))
-  return {
+  // Only even counts give a drum a flat on top and one underneath.
+  const faces = 2 * Math.round(within(counter.faces, COUNTER_FACES) / 2)
+  const fitted = {
     ...counter,
-    size,
-    dials: Math.round(within(counter.dials, [1, MAX_COUNTER_DIALS])),
     faces,
     first: Math.round(within(counter.first, [0, MAX_COUNTER_VALUE + 1 - faces])),
-    relief: within(counter.relief, [COUNTER_RANGES.relief[0], maximumCounterRelief({ ...counter, size })]),
+    relief: within(counter.relief, COUNTER_RANGES.relief),
     inlay: within(counter.inlay, COUNTER_RANGES.inlay),
-    pressFit: within(counter.pressFit, COUNTER_RANGES.pressFit),
-    dialClearance: within(counter.dialClearance, COUNTER_RANGES.dialClearance),
+    clearance: within(counter.clearance, COUNTER_RANGES.clearance),
     click: within(counter.click, COUNTER_RANGES.click),
-    leadIn: within(counter.leadIn, COUNTER_RANGES.leadIn),
+    insertClearance: within(counter.insertClearance, COUNTER_RANGES.insertClearance),
   }
+  const widened = { ...fitted, drumWidth: within(fitted.drumWidth, [minimumCounterDrumWidth(fitted), MAX_COUNTER_DRUM_WIDTH]) }
+  return { ...widened, size: within(widened.size, [Math.ceil(minimumCounterSize(widened) * 20 - 1e-6) / 20, MAX_COUNTER_SIZE]) }
 }
 
 export function defaultWorkspace(): WorkspaceState {
@@ -235,6 +242,7 @@ const MIGRATIONS = [
   migrateWorkspaceV27,
   migrateWorkspaceV28,
   migrateWorkspaceV29,
+  migrateWorkspaceV30,
 ]
 
 function migrateWorkspace(version: unknown, value: unknown): unknown {
@@ -262,7 +270,7 @@ export function loadWorkspace(storage: SettingsStorage): WorkspaceState {
 }
 
 const PARTS: readonly GeneratorSettings[] = ['base', 'holder', 'paintingTray', 'paintRack', 'stem', 'token', 'counter']
-const PARTS_USING_SHARED = new Set<GeneratorSettings>(['base', 'holder', 'paintingTray'])
+const PARTS_USING_SHARED = new Set<GeneratorSettings>(['base', 'holder', 'paintingTray', 'counter'])
 
 /**
  * One generator's settings and the shared settings that shape it, as a share link carries them.
@@ -313,6 +321,33 @@ export function applyWorkspaceSetup(
   const kept = Object.entries(workspace.shared.magnetCounts).filter(([footprint]) => !replaced.includes(footprint))
   const magnetCounts = { ...Object.fromEntries(kept), ...candidate.shared.magnetCounts }
   return { workspace: synchronizeWorkspace({ ...candidate, shared: { ...candidate.shared, magnetCounts } }), part: key }
+}
+
+/**
+ * Counters became two drums either side of a pointer, pulled onto it by magnets. A saved axle counter keeps what it
+ * counts, how its digits print, its size and its mark's kind, its plates' colour goes to the pointer, and the axle's
+ * fits, its number of dials and the plates' artwork go. An odd number of numbers rounds up to the next even one.
+ */
+function migrateWorkspaceV30(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value
+  const workspace = value as Record<string, unknown>
+  const counter = workspace.counter as Record<string, unknown> | null | undefined
+  if (typeof counter !== 'object' || counter === null || 'pointerFilament' in counter) return value
+  const defaults = defaultCounterConfig()
+  const faces = typeof counter.faces === 'number' ? Math.min(COUNTER_FACES[1], 2 * Math.ceil(counter.faces / 2)) : defaults.faces
+  const first = typeof counter.first === 'number' ? Math.min(counter.first, MAX_COUNTER_VALUE + 1 - faces) : defaults.first
+  const kept = ['size', 'countDown', 'digits', 'relief', 'inlay'] as const
+  return {
+    ...workspace,
+    counter: {
+      ...defaults,
+      ...Object.fromEntries(kept.filter((key) => key in counter).map((key) => [key, counter[key]])),
+      faces,
+      first,
+      mark: counter.mark === 'none' ? 'none' : counter.mark === 'bar' ? 'bar' : 'arrows',
+      pointerFilament: counter.plateFilament === 3 ? 3 : 1,
+    },
+  }
 }
 
 /** Counters were redesigned, sharing no settings with the dials they replaced. */
@@ -587,11 +622,9 @@ function isWorkspaceState(value: unknown, template: WorkspaceState): value is Wo
     isTokenImage(workspace.token.image) &&
     workspace.paintingTray.kind === 'painting-tray' &&
     workspace.counter.kind === 'counter' &&
-    ['inlaid', 'engraved', 'raised'].includes(workspace.counter.digits) &&
-    ['bar', 'pointer', 'none'].includes(workspace.counter.mark) &&
-    [1, 3].includes(workspace.counter.plateFilament) &&
-    isTokenImage(workspace.counter.left.image) &&
-    isTokenImage(workspace.counter.right.image) &&
+    ['tiles', 'inlaid', 'engraved', 'raised'].includes(workspace.counter.digits) &&
+    ['arrows', 'bar', 'none'].includes(workspace.counter.mark) &&
+    [1, 3].includes(workspace.counter.pointerFilament) &&
     workspace.base.pinned.every((key) => ['height', 'floorThickness', 'cornerRadius', 'labelHeight', 'ribs'].includes(key)) &&
     Object.values(workspace.filaments).every(isPlaBasicColour) &&
     workspace.paintRack.kind === 'paint-rack' &&

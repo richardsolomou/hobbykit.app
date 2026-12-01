@@ -216,7 +216,7 @@ export const GRIP_PICTURES: Record<PaintingHandleShape, ReactNode> = {
   pistol: <Grip outline="M15 5.5 h8 c0 6 2 13 7 20 l-5 2 c-6 -6 -10 -13 -10 -22 z" />,
 }
 
-/** A dial seen end on, in proportion to the largest, `size` across its flats. */
+/** A drum seen end on, in proportion to the largest, `size` across its flats. */
 export function counterSizePicture(size: number, largest: number): ReactNode {
   const flat = 4 + (size / largest) * 9
   const corners = Array.from({ length: 10 }, (_corner, i) => {
@@ -227,14 +227,21 @@ export function counterSizePicture(size: number, largest: number): ReactNode {
   return (
     <Picture>
       <polygon points={corners} {...body} />
-      <circle cx={20} cy={15} r={flat * 0.6} />
+      <circle cx={20} cy={15} r={flat * 0.3} />
     </Picture>
   )
 }
 
-/** A dial's face cut through a digit: the digit sunk and filled, sunk and empty, or standing on the face. */
+/** A drum's face cut through a digit: on a tile pressed into a pocket, sunk and filled, sunk and empty, or standing on the face. */
 const NOTCHED_FACE = 'M4 12 H14 V15 H26 V12 H36 V24 H4 Z'
 export const COUNTER_DIGIT_PICTURES: Record<CounterDigits, ReactNode> = {
+  tiles: (
+    <Picture>
+      <path d="M4 12 H10 V18 H30 V12 H36 V24 H4 Z" {...body} />
+      <rect x={10.5} y={14.5} width={19} height={3.5} {...body} />
+      <rect x={14} y={12} width={12} height={2.5} {...accent} />
+    </Picture>
+  ),
   inlaid: (
     <Picture>
       <path d={NOTCHED_FACE} {...body} />
@@ -254,41 +261,28 @@ export const COUNTER_DIGIT_PICTURES: Record<CounterDigits, ReactNode> = {
   ),
 }
 
-/** The counter from the front: a plate at each end and `dials` dials between them. */
-function Dials({ dials }: { dials: number }) {
-  const width = 6
-  const left = 20 - (dials * width + 4) / 2
-  return (
-    <Picture>
-      <rect x={left - 2} y={6} width={2} height={18} rx={0.5} {...body} />
-      {Array.from({ length: dials }, (_dial, i) => (
-        <rect key={i} x={left + 1 + i * width} y={8} width={width - 1} height={14} rx={0.8} {...body} />
-      ))}
-      <rect x={left + dials * width + 2} y={6} width={2} height={18} rx={0.5} {...body} />
-    </Picture>
-  )
-}
-export const COUNTER_DIAL_PICTURES: ReactNode[] = [1, 2, 3, 4].map((dials) => <Dials key={dials} dials={dials} />)
-
-/** A plate from outside, with what marks the top row above it. */
+/** The pointer's top from above, between two drums, with what marks the counting row. */
+const POINTER_TOP = (
+  <>
+    <rect x={6} y={8} width={11} height={14} {...body} />
+    <rect x={18} y={8} width={4} height={14} {...body} />
+    <rect x={23} y={8} width={11} height={14} {...body} />
+  </>
+)
 export const COUNTER_MARK_PICTURES: Record<CounterMark, ReactNode> = {
+  arrows: (
+    <Picture>
+      {POINTER_TOP}
+      <path d="M19.4 12 L18.3 15 L19.4 18 Z M20.6 12 L21.7 15 L20.6 18 Z" {...accent} />
+    </Picture>
+  ),
   bar: (
     <Picture>
-      <circle cx={20} cy={17} r={10} {...body} />
-      <path d="M15.5 6.4 A11.5 11.5 0 0 1 24.5 6.4 L24.1 7.9 A10 10 0 0 0 15.9 7.9 Z" {...accent} />
+      {POINTER_TOP}
+      <rect x={18.5} y={12} width={3} height={6} {...accent} />
     </Picture>
   ),
-  pointer: (
-    <Picture>
-      <circle cx={20} cy={17} r={10} {...body} />
-      <path d="M17 7.5 L20 4.5 L23 7.5 Z" {...accent} />
-    </Picture>
-  ),
-  none: (
-    <Picture>
-      <circle cx={20} cy={17} r={10} {...body} />
-    </Picture>
-  ),
+  none: <Picture>{POINTER_TOP}</Picture>,
 }
 
 /** A tile in a filament's own colour, so the choice shows the colour it prints in. */

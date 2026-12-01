@@ -305,58 +305,55 @@ export interface TokenConfig {
   segments: number
 }
 
-/** Each part of a counter, laid flat for printing on its own: the axle, a plate at each end, or one of the dials. */
-export type CounterPart = 'axle' | 'left' | 'right' | 'dial'
-/** Engraved and filled with the second filament under the engraving, engraved for paint, or raised in the second filament. */
-export type CounterDigits = 'inlaid' | 'engraved' | 'raised'
-/** What marks the top row on each plate: a raised bar, a pointer, or nothing. */
-export type CounterMark = 'bar' | 'pointer' | 'none'
+/** Each part of a counter, laid flat for printing on its own: a drum, the pointer, or the tiles. */
+export type CounterPart = 'drum' | 'pointer' | 'tiles'
+/**
+ * Raised in the second filament on tiles that press into the faces, engraved and filled with the second filament as
+ * it prints, engraved for paint, or raised on the faces in the second filament.
+ */
+export type CounterDigits = 'tiles' | 'inlaid' | 'engraved' | 'raised'
+/** What marks the counting row on the pointer's top: an arrow at each neighbouring drum, a bar, or nothing. */
+export type CounterMark = 'arrows' | 'bar' | 'none'
+/** One press-in tile: a face's, by its index round a drum, or the pointer's mark. */
+export type CounterTile = number | 'mark'
 
-/** Text and an image inlaid in a plate's outer face. */
-export interface CounterPlateFace {
-  text: string
-  image: TokenImage | null
-  /** Luminance, from 0 to 1, below which pixels form the image silhouette. */
-  threshold: number
-  /** Use the light parts of the image instead of the dark ones. */
-  invert: boolean
-}
-
+/** Two drums either side of a pointer, pulled onto it by magnets, that click from count to count. */
 export interface CounterConfig {
   kind: 'counter'
-  /** Across a ten-numbered dial's flats at its widest; the whole counter scales with it. */
+  /** Across a ten-faced drum's flats; drums with more faces grow round them. */
   size: number
-  dials: number
-  /** Faces round each dial, one number to a face. */
+  /** Length of each drum along the axis. */
+  drumWidth: number
+  /** Faces round each drum, one number to a face; always even, so a drum has a flat on top and one underneath. */
   faces: number
   /** The number on the first face; the rest follow on from it. */
   first: number
-  /** Numbers run backwards, so rolling a dial forwards counts down. */
+  /** Numbers run backwards, so rolling a drum forwards counts down. */
   countDown: boolean
   digits: CounterDigits
   /** How deep the digits are engraved, or how far raised ones stand. */
   relief: number
   /** How far the second filament fills under inlaid digits. */
   inlay: number
+  /** Gap left all round each tile inside its pocket. */
+  insertClearance: number
   mark: CounterMark
-  left: CounterPlateFace
-  right: CounterPlateFace
-  /** The plates print in the body's filament or a third of their own. */
-  plateFilament: 1 | 3
-  /** Gap round the axle in each plate's socket, nothing by default for a press fit. */
-  pressFit: number
-  /** Radial play between each dial's bore and the axle's lobes. */
-  dialClearance: number
-  /** How much further each spring arm's bulb reaches into the axle's troughs than by default. */
+  /** The pointer prints in the body's filament or a third of its own. */
+  pointerFilament: 1 | 3
+  /** The gap between a drum and the pointer while the pips sit in their dimples. */
+  clearance: number
+  /** How far a drum lifts off the pointer against the magnets as its pips ride out of their dimples. */
   click: number
-  /** A 45° chamfer this deep on the axle's ends, and to match on each socket's mouth and boss, to start the press fit. */
-  leadIn: number
+  /** The magnets on the axis in each drum's inner end and each side of the pointer: the workspace's shared size. */
+  magnets: Pick<BaseConfig['magnets'], 'diameter' | 'thickness' | 'clearance' | 'depthClearance'>
   segments: number
   /** Export-only: build one part flat on the plate instead of the assembly. */
   part?: CounterPart
-  /** Export-only, with the dial part: which dial, from the left. */
-  dial?: number
-  /** Preview-only: spread the dials and plates along the axle. */
+  /** Export-only, with the drum part: the left drum, 0, or the right, 1. */
+  drum?: number
+  /** Export-only, with the tiles part: build just this tile, which the 3MF makes an object of its own. */
+  tile?: CounterTile
+  /** Preview-only: spread the drums from the pointer and lift each tile out of its pocket. */
   exploded?: boolean
 }
 

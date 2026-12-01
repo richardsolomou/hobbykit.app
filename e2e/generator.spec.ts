@@ -578,7 +578,7 @@ test('builds a matching printable flying stem', async ({ page }) => {
 
 test('builds the dial counter and downloads each part with its colour', async ({ page }) => {
   await visit(page, 'Counters')
-  await expect(tall(page)).toHaveText('36.58')
+  await expect(tall(page)).toHaveText('34.95')
 
   const pending = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download STL' }).click()
@@ -587,21 +587,27 @@ test('builds the dial counter and downloads each part with its colour', async ({
   const path = await saved.path()
   if (!path) throw new Error('download has no local path')
   expect(Object.keys(unzipSync(await readFile(path))).sort()).toEqual([
-    'counter-34.95mm-axle.stl',
-    'counter-34.95mm-dial-1-marks.stl',
-    'counter-34.95mm-dial-1.stl',
-    'counter-34.95mm-dial-2-marks.stl',
-    'counter-34.95mm-dial-2.stl',
-    'counter-34.95mm-left-plate-marks.stl',
-    'counter-34.95mm-left-plate.stl',
-    'counter-34.95mm-right-plate-marks.stl',
-    'counter-34.95mm-right-plate.stl',
+    'counter-34.95mm-drum-1-marks.stl',
+    'counter-34.95mm-drum-1.stl',
+    'counter-34.95mm-drum-2-marks.stl',
+    'counter-34.95mm-drum-2.stl',
+    'counter-34.95mm-pointer-marks.stl',
+    'counter-34.95mm-pointer.stl',
   ])
+})
+
+test('shows the magnets and counts with two drums of any even run of numbers', async ({ page }) => {
+  await visit(page, 'Counters')
+  await expect(page.getByText('Magnet diameter', { exact: true })).toBeVisible()
+  await expect(page.getByRole('radiogroup', { name: 'Pointer', exact: true })).toHaveCount(0)
+
+  await setDimension(page, /^Numbers per drum/, '20')
+  await expect(footer(page)).toContainText('2×0–19')
 })
 
 test('scales the dial counter and engraves its digits for paint in one filament', async ({ page }) => {
   await visit(page, 'Counters')
-  await expect(tall(page)).toHaveText('36.58')
+  await expect(tall(page)).toHaveText('34.95')
 
   await pickChoice(page, 'Size', 'Large')
   await expect(footer(page)).toContainText('counter-42mm')
@@ -614,19 +620,31 @@ test('scales the dial counter and engraves its digits for paint in one filament'
   expect(Object.keys(unzipSync(await readFile(path))).filter((file) => file.endsWith('-marks.stl'))).toEqual([])
 })
 
-test("prints the dial counter digits and marks in the second filament, with the axle's own settings", async ({ page }) => {
+test('prints the dial counter digits and mark in the second filament', async ({ page }) => {
   await visit(page, 'Counters')
-  await expect(tall(page)).toHaveText('36.58')
+  await expect(tall(page)).toHaveText('34.95')
 
   const pending = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download 3MF' }).click()
   const path = await (await pending).path()
   if (!path) throw new Error('download has no local path')
   const settings = new TextDecoder().decode(unzipSync(await readFile(path))['Metadata/model_settings.config'])
-  expect(settings).toMatch(/value="counter-34.95mm-dial-1-marks"\/>.*?<metadata key="extruder" value="2"\/>/)
-  expect(settings).toMatch(
-    /value="counter-34.95mm-axle"\/><metadata key="extruder" value="1"\/>(<metadata [^>]*\/>)*<metadata key="elefant_foot_compensation" value="0.3"\/>/,
-  )
+  expect(settings).toMatch(/value="counter-34.95mm-drum-1-marks"\/>.*?<metadata key="extruder" value="2"\/>/)
+  expect(settings).toMatch(/value="counter-34.95mm-pointer-marks"\/>.*?<metadata key="extruder" value="2"\/>/)
+})
+
+test('gives every press-in tile its own object in the 3MF', async ({ page }) => {
+  await visit(page, 'Counters')
+  await pickChoice(page, 'Digits', 'Press-in tiles')
+
+  const pending = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download 3MF' }).click()
+  const path = await (await pending).path()
+  if (!path) throw new Error('download has no local path')
+  const settings = new TextDecoder().decode(unzipSync(await readFile(path))['Metadata/model_settings.config'])
+  expect(settings).toMatch(/value="counter-34.95mm-tile-1-0-marks"\/>.*?<metadata key="extruder" value="2"\/>/)
+  expect(settings).toContain('counter-34.95mm-tile-2-9"')
+  expect(settings).toContain('counter-34.95mm-tile-mark"')
 })
 
 test('saves one set of colours and writes them into every 3MF', async ({ page }) => {
@@ -1393,7 +1411,7 @@ test('fits a phone screen with every generator in reach', async ({ page }) => {
   const single = await header()
   await visit(page, 'Counters')
   await page.getByRole('button', { name: 'Dial counter settings' }).click()
-  await pickChoice(page, 'Plate colour', 'Third colour')
+  await pickChoice(page, 'Pointer colour', 'Third colour')
   await page.keyboard.press('Escape')
   expect(await header()).toBe(single)
 })
