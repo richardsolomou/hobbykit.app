@@ -43,7 +43,7 @@ The [bases guide](https://hobbykit.app/guides/bases) covers footprints, labels, 
 
 ## Gridfinity holders 📦
 
-Add miniature groups, choose the available rows and columns, and HobbyKit packs matching slots into printable Gridfinity modules. Read the [holders guide](https://hobbykit.app/guides/holders).
+Add miniature groups, choose the available rows and columns, and HobbyKit packs matching slots into printable Gridfinity modules. Slots can be recessed, a low micro-lip, or flat for a holder only as tall as its magnets need. Read the [holders guide](https://hobbykit.app/guides/holders).
 
 ## Spray trays 🎨
 

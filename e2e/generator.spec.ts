@@ -64,6 +64,40 @@ async function rebuilt(page: Page, previous: number) {
   await settled(page)
 }
 
+/** The solid PLA weight the title block reads off the mesh on screen. */
+async function filamentGrams(page: Page): Promise<number> {
+  const text = await footer(page)
+    .getByText(/ g solid PLA$/)
+    .textContent()
+  return Number(text?.match(/[\d.]+/)?.[0])
+}
+
+/** Downloads the part's STL, or every STL in its archive, and returns the tallest z extent of the exported triangles. */
+async function downloadedHeight(page: Page): Promise<number> {
+  const pending = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download STL' }).click()
+  const saved = await pending
+  const path = await saved.path()
+  if (!path) throw new Error('download has no local path')
+  const bytes = await readFile(path)
+  const stls = saved.suggestedFilename().endsWith('.zip') ? Object.values(unzipSync(bytes)).map((file) => Buffer.from(file)) : [bytes]
+  return Math.max(
+    ...stls.map((stl) => {
+      let [min, max] = [Infinity, -Infinity]
+      const count = stl.readUInt32LE(80)
+      // Each triangle is a normal and three vertices of three floats, then two attribute bytes.
+      for (let triangle = 0; triangle < count; triangle++) {
+        for (let vertex = 0; vertex < 3; vertex++) {
+          const z = stl.readFloatLE(84 + triangle * 50 + 12 + vertex * 12 + 8)
+          min = Math.min(min, z)
+          max = Math.max(max, z)
+        }
+      }
+      return max - min
+    }),
+  )
+}
+
 /** Opens another generator and waits for its own part to replace the previous one. */
 async function visit(page: Page, name: string) {
   const before = await triangles(page)
@@ -1098,38 +1132,166 @@ test('switches between subtractive holder engraving locations', async ({ page })
 test('keeps slot features above the Gridfinity foot', async ({ page }) => {
   await visit(page, 'Holders')
   const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
   const magnets = page.getByRole('switch', { name: 'Slot magnets' })
   await expect(page.getByRole('radiogroup', { name: 'Pocket layout' })).toHaveCount(0)
-  await expect(depth).toHaveAttribute('max', '6.5')
+  await expect(depth).toHaveAttribute('max', '34.7')
   const withoutMagnets = await triangles(page)
   await magnets.click()
   await rebuilt(page, withoutMagnets)
-  await expect(depth).toHaveAttribute('max', '8')
+  await expect(depth).toHaveAttribute('max', '36.4')
   await expect(page.getByRole('radiogroup', { name: 'Pocket layout' })).toHaveCount(0)
   await expect(page.getByLabel('Magnet diameter in mm')).toHaveCount(0)
-  await depth.fill('8')
+  await depth.fill('36')
   await depth.press('Enter')
+  await expect(height).toHaveValue('41.55')
   const before = await triangles(page)
   await magnets.click()
   await rebuilt(page, before)
-  await expect(depth).toHaveValue('6.5')
+  await expect(height).toHaveValue('42.00')
+  await expect(depth).toHaveValue('34.7')
 })
 
 test('offers only holder heights that fit the selected slot features', async ({ page }) => {
   await visit(page, 'Holders')
   const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
-  await expect(height).toHaveAttribute('min', '14')
+  await expect(height).toHaveAttribute('min', '10.25')
 
   await page.getByRole('switch', { name: 'Slot magnets' }).click()
   const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
   await depth.fill('1')
   await depth.press('Enter')
-  await expect(height).toHaveAttribute('min', '7')
+  await expect(height).toHaveAttribute('min', '6.55')
 
-  await height.fill('7')
+  await height.fill('6.55')
   await height.press('Enter')
   await settled(page)
-  await expect(height).toHaveValue('7')
+  await expect(height).toHaveValue('6.55')
+})
+
+test('lowers a holder to a micro-lip or flat slots and exports it at that height', async ({ page }) => {
+  await visit(page, 'Holders')
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
+  await expect(picked(page, 'Slot style', 'Recessed')).toBeChecked()
+  await expect(height).toHaveValue('14.00')
+  await expect(depth).toHaveValue('3.0')
+
+  // A micro-lip can keep the recess's triangle count, so the weight of the mesh on screen shows the rebuild.
+  const recessed = await filamentGrams(page)
+  await pickChoice(page, 'Slot style', 'Micro-lip')
+  await expect.poll(() => filamentGrams(page), { timeout: 15_000 }).toBeLessThan(recessed)
+  await settled(page)
+  await expect(picked(page, 'Slot style', 'Micro-lip')).toBeChecked()
+  await expect(height).toHaveValue('8.05')
+  await expect(depth).toHaveValue('0.8')
+  await expect(tall(page)).toHaveText('8.05')
+  expect(await downloadedHeight(page)).toBeCloseTo(8.05, 3)
+
+  const microLip = await filamentGrams(page)
+  await pickChoice(page, 'Slot style', 'Flat')
+  await expect.poll(() => filamentGrams(page), { timeout: 15_000 }).not.toBe(microLip)
+  await settled(page)
+  await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+  await expect(height).toHaveValue('7.25')
+  await expect(depth).toHaveValue('0.0')
+  await expect(page.getByText('flat', { exact: true })).toBeVisible()
+  expect(await downloadedHeight(page)).toBeCloseTo(7.25, 3)
+})
+
+test('lowers a holder set by hand back to the flat style height', async ({ page }) => {
+  await visit(page, 'Holders')
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
+  const styles = page.getByRole('radiogroup', { name: 'Slot style' }).getByRole('radio')
+  await depth.fill('0')
+  await depth.press('Enter')
+  await expect(page.getByText('flat', { exact: true })).toBeVisible()
+  await expect(height).toHaveValue('14.00')
+  await expect(tall(page)).toHaveText('14')
+  for (const style of await styles.all()) await expect(style).not.toBeChecked()
+
+  await pickChoice(page, 'Slot style', 'Flat')
+  await expect(tall(page)).toHaveText('7.25')
+  await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+  await expect(height).toHaveValue('7.25')
+})
+
+test('raises a low-profile holder for thicker shared magnets and lowers it again', async ({ page }) => {
+  await visit(page, 'Holders')
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
+  await pickChoice(page, 'Slot style', 'Flat')
+  await expect(height).toHaveValue('7.25')
+
+  // Thicker shared magnets raise the low holder rather than being held to what fits it now.
+  const thickness = page.getByLabel('Magnet thickness in mm')
+  await expect(thickness).toHaveAttribute('max', '2.9')
+  await thickness.fill('2.5')
+  await thickness.press('Enter')
+  await expect(height).toHaveValue('7.75')
+  await expect(depth).toHaveValue('0.0')
+  await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+
+  await thickness.fill('2')
+  await thickness.press('Enter')
+  await expect(height).toHaveValue('7.25')
+  await expect(depth).toHaveValue('0.0')
+  await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+  await expect(tall(page)).toHaveText('7.25')
+})
+
+test('offers no reset that would push thin magnets past what a deep holder leaves room for', async ({ page }) => {
+  await visit(page, 'Holders')
+  const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  const thickness = page.getByLabel('Magnet thickness in mm')
+  await thickness.fill('1')
+  await thickness.press('Enter')
+  await depth.fill('35.7')
+  await depth.press('Enter')
+  await height.fill('42')
+  await height.press('Enter')
+  await expect(tall(page)).toHaveText('42')
+  await expect(thickness).toHaveAttribute('max', '1')
+
+  // The default 2mm would cost the slots depth, so the thickness offers no reset past its limit.
+  await expect(page.getByRole('button', { name: /^Reset Magnet thickness/ })).toHaveCount(0)
+  await expect(depth).toHaveValue('35.7')
+})
+
+test('keeps a flat holder flat and lowers it when a layout change drops the group with pockets', async ({ page }) => {
+  await visit(page, 'Holders')
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  await setDimension(page, /^Quantity 1 in/, '1')
+  await page.getByRole('combobox', { name: 'Standard base size 1' }).click()
+  await page.getByRole('option', { name: 'Custom exact dimensions' }).click()
+  await setDimension(page, /^Base diameter 1 in/, '15')
+  await page.getByRole('button', { name: 'Add size' }).click()
+  await page.getByRole('combobox', { name: 'Standard base size 2' }).click()
+  await page.getByRole('option', { name: /^50\s/ }).click()
+  await pickChoice(page, 'Slot style', 'Flat')
+  await expect(page.getByText('2/2 fitted')).toBeVisible()
+  await expect(height).toHaveValue('7.25')
+
+  // One column has no room for the 50mm base, and the 15mm one takes no magnet, so nothing is left to raise the holder.
+  await setDimension(page, /^Maximum columns in/, '1')
+  await expect(page.getByText('1/2 fitted')).toBeVisible()
+  await expect(height).toHaveValue('5.55')
+  await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+  await expect(tall(page)).toHaveText('5.55')
+})
+
+test('lets the edge spacing follow the spacing again after a reset at zero spacing', async ({ page }) => {
+  await visit(page, 'Holders')
+  const edge = page.getByLabel(/^From holder edge in/)
+  await setDimension(page, /^Between miniatures in/, '0')
+  await expect(edge).toHaveValue('0.00')
+  await setDimension(page, /^From holder edge in/, '3')
+  await page.getByRole('button', { name: /^Reset From holder edge/ }).click()
+  await expect(edge).toHaveValue('0.00')
+  await setDimension(page, /^Between miniatures in/, '2')
+  await expect(edge).toHaveValue('1.00')
 })
 
 test('moves to a second column when the row constraint requires it', async ({ page }) => {

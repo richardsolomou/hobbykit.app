@@ -11,7 +11,8 @@ import type { HolderConfig, HolderGroup, ShapeKind } from './types'
 
 const GRID = 42
 const GAP = 0.5
-const BASE_HEIGHT = 7
+/** Six Gridfinity units, the tallest holder the panel offers. */
+export const MAX_HOLDER_HEIGHT = 42
 const PROFILE = [
   { inset: 2.95, z: 0 },
   { inset: 2.15, z: 0.8 },
@@ -21,6 +22,10 @@ const PROFILE = [
 const CORNER_RADIUS = 3.75
 const MIN_SLOT_FLOOR_THICKNESS = 0.4
 const ENGRAVING_DEPTH = 0.4
+/** Width of the groove that marks where each miniature stands on a flat holder: two nozzle lines. */
+const RING_WIDTH = 0.8
+/** Wall a flat holder's groove keeps from a magnet pocket it would otherwise open into: two nozzle lines. */
+const RING_WALL_CLEARANCE = 0.8
 const HEX_ROW_HEIGHT = Math.sqrt(3) / 2
 /** A slot reaching the wall touches it at a vertex, which a slicer welds into a non-manifold edge. */
 export const MIN_EDGE_SPACING = 0.05
@@ -201,21 +206,79 @@ function maxPossibleGroupQuantity(
   return lower
 }
 
+/** Rounds away float noise so exact decimal heights such as 7.25 compare and display exactly. */
+const exact = (value: number) => Number(value.toFixed(6))
+const FOOT_TOP = PROFILE.at(-1)!.z
+
+type PlacedGroups = Pick<HolderGroup, 'shape' | 'width' | 'length'>[]
+
+/** The groups the plan gives at least one slot; a group it leaves out entirely cuts nothing. */
+const placedGroups = (config: HolderConfig): PlacedGroups => holderPlan(config).modules.flatMap((module) => module.config.groups)
+
+/**
+ * Whether any slot gets a magnet pocket: magnets on, and at least one placed group whose footprint takes one. A module
+ * passes its own groups, which are exactly what its layout placed, rather than planning again within its own size.
+ */
+export function holderHasMagnets(config: HolderConfig, placed: PlacedGroups = placedGroups(config)): boolean {
+  return config.magnets.enabled && placed.some((group) => holderSlotMagnetCenters(group, config).length > 0)
+}
+
+/** How far below the slot floor something is cut: the magnet pockets or labels engraved in the slots. */
+function underSlotCut(config: HolderConfig, placed?: PlacedGroups) {
+  return Math.max(
+    holderHasMagnets(config, placed) ? config.magnets.thickness + config.magnets.depthClearance : 0,
+    config.engraving.enabled && config.engraving.placement === 'slots' ? ENGRAVING_DEPTH : 0,
+  )
+}
+
+/** How far below the top face something is cut: a module label, or the rings that mark slots on a flat holder. */
+function deckCut(config: HolderConfig) {
+  return Math.max(
+    config.engraving.enabled && config.engraving.placement === 'module' ? ENGRAVING_DEPTH : 0,
+    config.slotDepth === 0 ? ENGRAVING_DEPTH : 0,
+  )
+}
+
+/** The deepest slot recess the holder's height leaves room for, never below zero. */
 export function maxHolderSlotDepth(config: HolderConfig): number {
-  const engravingDepth = config.engraving.enabled && config.engraving.placement === 'slots' ? ENGRAVING_DEPTH : 0
-  const magnetDepth = config.magnets.enabled ? config.magnets.thickness + config.magnets.depthClearance : 0
-  return config.height - PROFILE.at(-1)!.z - MIN_SLOT_FLOOR_THICKNESS - Math.max(engravingDepth, magnetDepth)
+  return Math.max(0, exact(config.height - FOOT_TOP - MIN_SLOT_FLOOR_THICKNESS - underSlotCut(config)))
 }
 
 export function maxHolderMagnetThickness(config: HolderConfig): number {
-  return config.height - config.slotDepth - PROFILE.at(-1)!.z - MIN_SLOT_FLOOR_THICKNESS - config.magnets.depthClearance
+  return config.height - config.slotDepth - FOOT_TOP - MIN_SLOT_FLOOR_THICKNESS - config.magnets.depthClearance
 }
 
-export function minHolderHeight(config: HolderConfig): number {
-  const engravingDepth = config.engraving.enabled && config.engraving.placement === 'slots' ? ENGRAVING_DEPTH : 0
-  const magnetDepth = config.magnets.enabled ? config.magnets.thickness + config.magnets.depthClearance : 0
-  const required = PROFILE.at(-1)!.z + MIN_SLOT_FLOOR_THICKNESS + config.slotDepth + Math.max(engravingDepth, magnetDepth)
-  return Math.max(BASE_HEIGHT, Math.ceil((required - 1e-6) / BASE_HEIGHT) * BASE_HEIGHT)
+/** The lowest holder that keeps a floor above the Gridfinity foot under every cut. */
+export function minHolderHeight(config: HolderConfig, placed?: PlacedGroups): number {
+  return exact(FOOT_TOP + MIN_SLOT_FLOOR_THICKNESS + Math.max(config.slotDepth + underSlotCut(config, placed), deckCut(config)))
+}
+
+export type HolderSlotStyle = 'recessed' | 'micro-lip' | 'flat'
+
+/** Each slot style's depth, and the height it asks for before the holder's own minimum raises it. */
+const SLOT_STYLE_PRESETS: Record<HolderSlotStyle, { label: string; depth: number; height: number }> = {
+  recessed: { label: 'Recessed', depth: 3, height: 14 },
+  'micro-lip': { label: 'Micro-lip', depth: 0.8, height: 0 },
+  flat: { label: 'Flat', depth: 0, height: 0 },
+}
+
+export const HOLDER_SLOT_STYLES = Object.entries(SLOT_STYLE_PRESETS).map(([value, { label }]) => ({
+  value: value as HolderSlotStyle,
+  label,
+}))
+
+/** A slot style is its preset depth at its preset height, or at the lowest height that depth fits if that is taller. */
+export function withHolderSlotStyle(config: HolderConfig, style: HolderSlotStyle): HolderConfig {
+  const { depth: slotDepth, height } = SLOT_STYLE_PRESETS[style]
+  return { ...config, slotDepth, height: Math.max(height, minHolderHeight({ ...config, slotDepth })) }
+}
+
+/** The style whose depth and height the holder has exactly, or none for dimensions set by hand. */
+export function holderSlotStyle(config: HolderConfig): HolderSlotStyle | undefined {
+  return HOLDER_SLOT_STYLES.find(({ value }) => {
+    const styled = withHolderSlotStyle(config, value)
+    return Math.abs(styled.slotDepth - config.slotDepth) < 1e-6 && Math.abs(styled.height - config.height) < 1e-6
+  })?.value
 }
 
 function distributed(points: HolderSlot[], width: number, length: number) {
@@ -699,8 +762,8 @@ export function defaultHolderConfig(): HolderConfig {
     spacing: 0.5,
     edgeSpacing: 0.25,
     slotClearance: 0.5,
-    slotDepth: 3,
-    height: 14,
+    slotDepth: SLOT_STYLE_PRESETS.recessed.depth,
+    height: SLOT_STYLE_PRESETS.recessed.height,
     ...DEFAULT_MAGNET_SETTINGS,
     magnets: { ...DEFAULT_MAGNET_SETTINGS.magnets },
     magnetCounts: { ...DEFAULT_MAGNET_SETTINGS.magnetCounts },
@@ -724,8 +787,9 @@ function buildSingleHolder(wasm: ManifoldToplevel, { config, layout }: HolderMod
   const { CrossSection, Manifold } = wasm
   return withOwner((own) => {
     if (config.maxColumns < 1 || config.maxRows < 1) throw new Error('A holder needs at least one allowed row and column')
-    if (config.height < BASE_HEIGHT) throw new Error('Holder height must be at least one Gridfinity unit')
-    if (config.slotDepth > maxHolderSlotDepth(config)) throw new Error('Slots leave too little material above the Gridfinity foot')
+    if (config.slotDepth < 0) throw new Error('Slot depth cannot be negative')
+    if (config.height + 1e-9 < minHolderHeight(config, config.groups))
+      throw new Error('Slots leave too little material above the Gridfinity foot')
 
     if (layout.slotCenters.length === 0) throw new Error('Miniatures do not fit within the maximum Gridfinity rows and columns')
     const segmentsFor = partSegments(Math.max(layout.width, layout.length), config.segments)
@@ -763,9 +827,26 @@ function buildSingleHolder(wasm: ManifoldToplevel, { config, layout }: HolderMod
       const detail = Math.max(slot.width, slotLength(slot)) + config.slotClearance
       return own(own(slotOutline(wasm, slot, config.slotClearance, segmentsFor(detail, 64))).translate([slot.x, slot.y]))
     })
-    const slots = own(CrossSection.union(slotOutlines))
-    const slotCut = own(slots.extrude(config.slotDepth + 0.01))
-    const cutters = [own(slotCut.translate([0, 0, config.height - config.slotDepth]))]
+    const flat = config.slotDepth === 0
+    const cutters: Manifold[] = []
+    if (flat) {
+      // A flat holder marks each slot with a groove just inside its outline instead of a recess.
+      let rings = own(CrossSection.union(slotOutlines.map((outline) => own(outline.subtract(own(outline.offset(-RING_WIDTH)))))))
+      if (config.magnets.enabled) {
+        // Big magnets near a thin wall can reach the groove, which would open their pockets sideways; it stops short of them.
+        const radius = (config.magnets.diameter + config.magnets.clearance) / 2 + RING_WALL_CLEARANCE
+        const keepoutDisc = own(CrossSection.circle(radius, segmentsFor(radius * 2, 32)))
+        const keepouts = layout.slotCenters.flatMap((slot) =>
+          holderSlotMagnetCenters(slot, config).map((center) => own(keepoutDisc.translate([slot.x + center.x, slot.y + center.y]))),
+        )
+        if (keepouts.length > 0) rings = own(rings.subtract(own(CrossSection.union(keepouts))))
+      }
+      const ringCut = own(rings.extrude(ENGRAVING_DEPTH + 0.01))
+      cutters.push(own(ringCut.translate([0, 0, config.height - ENGRAVING_DEPTH])))
+    } else {
+      const slotCut = own(own(CrossSection.union(slotOutlines)).extrude(config.slotDepth + 0.01))
+      cutters.push(own(slotCut.translate([0, 0, config.height - config.slotDepth])))
+    }
 
     if (config.magnets.enabled) {
       const radius = (config.magnets.diameter + config.magnets.clearance) / 2
@@ -791,7 +872,16 @@ function buildSingleHolder(wasm: ManifoldToplevel, { config, layout }: HolderMod
           const height = Math.min(4, narrow * 0.14)
           const polygons = textPolygons(font, label, height)
           if (polygons.length === 0) continue
-          const room = own(own(slotOutline(wasm, slot, 0, segmentsFor(Math.max(slot.width, slotLength(slot)), 64))).offset(-LABEL_MARGIN))
+          const detail = segmentsFor(Math.max(slot.width, slotLength(slot)), 64)
+          const footprintRoom = own(own(slotOutline(wasm, slot, 0, detail)).offset(-LABEL_MARGIN))
+          // On a flat holder the label also keeps its margin inside the ring.
+          const room = flat
+            ? own(
+                footprintRoom.intersect(
+                  own(own(slotOutline(wasm, slot, config.slotClearance, detail)).offset(-(RING_WIDTH + LABEL_MARGIN))),
+                ),
+              )
+            : footprintRoom
           if (room.isEmpty()) continue
           const roomBounds = room.bounds()
           const reach = Math.hypot((roomBounds.max[0] - roomBounds.min[0]) / 2, (roomBounds.max[1] - roomBounds.min[1]) / 2)

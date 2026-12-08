@@ -128,6 +128,13 @@ export function Dimension({
   const format = (next: number) => (Number.isInteger(step) ? String(Math.round(next)) : next.toFixed(step < 0.1 ? 2 : 1))
   const formatted = format(value)
   const modified = defaultValue !== undefined && value !== defaultValue
+  /**
+   * A reset never sends what the input itself would refuse: a default past a limit set elsewhere, such as magnets thicker
+   * than a holder's slots leave room for, would otherwise be applied and quietly take from the setting that set the limit.
+   * A value that follows the size is the exception, because its reset is what lets it follow again and the size fits it.
+   */
+  const resetValue = defaultValue === undefined || automatic !== undefined ? defaultValue : clamp(defaultValue, min, max)
+  const resettable = modified && resetValue !== undefined && Math.abs(value - resetValue) > 1e-6
   const hidden = useHidden(advanced, modified)
   const report = useSettingChanged(label, advanced)
   /** The value when the input took focus, so typing reports once, when it is left. */
@@ -199,15 +206,17 @@ export function Dimension({
         </FieldLabel>
         {!compact && modified && (
           <ResetSlot>
-            <ResetButton
-              label={label}
-              value={`${format(defaultValue)}${unit ? ` ${unit}` : ''}`}
-              onReset={() => {
-                setText(undefined)
-                onChange(defaultValue)
-                report({ method: 'reset', value: defaultValue, defaultValue })
-              }}
-            />
+            {resettable && (
+              <ResetButton
+                label={label}
+                value={`${format(resetValue)}${unit ? ` ${unit}` : ''}`}
+                onReset={() => {
+                  setText(undefined)
+                  onChange(resetValue)
+                  report({ method: 'reset', value: resetValue, defaultValue })
+                }}
+              />
+            )}
           </ResetSlot>
         )}
         <InputGroup className={compact ? 'w-full min-w-0' : 'w-28 shrink-0'}>
@@ -268,7 +277,9 @@ const widestOption = 'w-auto min-w-(--anchor-width)'
 
 const GRID_COLUMNS = { 3: 'grid-cols-3 gap-1.5', 4: 'grid-cols-4 gap-1.5', 5: 'grid-cols-5 gap-1' }
 
-interface PictureChoiceProps<T extends string | number> extends Omit<ChoiceProps<T>, 'options'> {
+interface PictureChoiceProps<T extends string | number> extends Omit<ChoiceProps<T>, 'options' | 'value'> {
+  /** Undefined when no option matches, so none shows as picked and any of them can be. */
+  value: T | undefined
   options: readonly { value: T; label: string; picture: ReactNode }[]
   /** Tiles per row; small pictures read at four or five, detailed ones need three. */
   columns?: 3 | 4 | 5
@@ -314,7 +325,7 @@ export function PictureChoice<T extends string | number>({
       </div>
       <RadioGroup
         aria-labelledby={id}
-        value={String(value)}
+        value={value === undefined ? null : String(value)}
         onValueChange={(next) => {
           const picked = options.find((option) => String(option.value) === String(next))
           if (!picked) return

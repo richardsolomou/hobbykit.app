@@ -30,7 +30,7 @@ const SECTIONS: Record<Generator, [title: string, description: string][]> = {
   holder: [
     ['Miniatures', 'Add a group for each base size you store, and how many of them.'],
     ['Layout', 'Set the Gridfinity grid the holders have to fit in.'],
-    ['Slots', 'Tune how the slots are spaced and how deep they go.'],
+    ['Slots', 'Sink each miniature into a recess, seat it in a 0.8mm micro-lip, or keep the holder flat with a ring round each slot.'],
     ['Magnets', 'Pockets under each slot hold magnetised bases in place.'],
   ],
   painting: [

@@ -1,4 +1,14 @@
-import { defaultHolderConfig } from '../core/geometry/holder'
+import {
+  defaultHolderConfig,
+  holderHasMagnets,
+  holderSlotStyle,
+  MAX_HOLDER_HEIGHT,
+  maxHolderMagnetThickness,
+  maxHolderSlotDepth,
+  minHolderHeight,
+  withHolderSlotStyle,
+  type HolderSlotStyle,
+} from '../core/geometry/holder'
 import {
   defaultPaintingTrayConfig,
   minimumPaintingTrayEdgeMargin,
@@ -9,7 +19,15 @@ import { supportsFivePocketCross } from '../core/geometry/base'
 import { defaultPaintRackConfig } from '../core/geometry/paintRack'
 import { defaultTokenConfig } from '../core/geometry/token'
 import { isRelief, TEXTURE_PATTERNS } from '../core/geometry/texture'
-import { automaticMagnetCount, DEFAULT_PRESET, fitToSize, footprintKey, presetFor, sizeDefaults } from '../core/geometry/presets'
+import {
+  automaticMagnetCount,
+  DEFAULT_PRESET,
+  fitToSize,
+  footprintKey,
+  MAGNET_CHOICES,
+  presetFor,
+  sizeDefaults,
+} from '../core/geometry/presets'
 import { defaultFlightStemConfig } from '../core/geometry/stem'
 import { DEFAULT_FILAMENTS, isPlaBasicColour, type FilamentColours } from '../core/geometry/filaments'
 import {
@@ -148,14 +166,17 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
       },
       pinned: legacyPattern && !fiveCross && !pins.includes('ribs') ? [...pins, 'ribs'] : pins,
     }),
-    holder: {
-      ...state.holder,
-      baseWallThickness: shared.wallThickness,
-      magnetBossWall: shared.magnetBossWall,
-      magnetCounts: shared.magnetCounts,
-      engraving: { ...state.holder.engraving, enabled: shared.labelsEnabled },
-      magnets: { ...state.holder.magnets, ...shared.magnets },
-    },
+    holder: fittedHolder(
+      {
+        ...state.holder,
+        baseWallThickness: shared.wallThickness,
+        magnetBossWall: shared.magnetBossWall,
+        magnetCounts: shared.magnetCounts,
+        engraving: { ...state.holder.engraving, enabled: shared.labelsEnabled },
+        magnets: { ...state.holder.magnets, ...shared.magnets },
+      },
+      holderSlotStyle(state.holder),
+    ),
     paintingTray: {
       ...state.paintingTray,
       height: atLeast(state.paintingTray.height, minimumPaintingTrayHeight({ magnets: shared.magnets })),
@@ -163,6 +184,38 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
       edgeMargin: atLeast(state.paintingTray.edgeMargin, minimumPaintingTrayEdgeMargin({ magnets: shared.magnets })),
       magnets: { ...state.paintingTray.magnets, ...shared.magnets, enabled: true },
     },
+  }
+}
+
+/**
+ * A holder tall enough for everything cut into it, and no taller than the panel allows. Height gives way first, so the
+ * slot depth someone chose survives; only a holder already at its tallest gets shallower slots.
+ */
+function fittedHolder(projected: HolderConfig, style: HolderSlotStyle | undefined): HolderConfig {
+  // A holder in a slot style stays in it, at whatever height the style now asks for, whichever way the shared settings moved.
+  const holder = style ? withHolderSlotStyle(projected, style) : projected
+  const minHeight = minHolderHeight(holder)
+  const fitted = { ...holder, height: Math.min(MAX_HOLDER_HEIGHT, Math.max(holder.height, minHeight)) }
+  if (minHeight <= MAX_HOLDER_HEIGHT + 1e-9) return fitted
+  return { ...fitted, slotDepth: Math.max(0, Math.floor((maxHolderSlotDepth(fitted) + 1e-6) * 10) / 10) }
+}
+
+/**
+ * The thickest shared magnets, and the most depth clearance behind them, that the base and the holder both take. A holder
+ * grows to 42mm to fit its magnets, so it limits them only by what its recess leaves at 42mm, and a holder with no
+ * magnet pockets limits nothing: a deep recess chosen while magnets were off must not shrink the magnets every other
+ * generator uses, and a magnet change must never take slot depth someone chose.
+ */
+export function sharedMagnetLimits(base: BaseConfig, holder: HolderConfig): { thickness: number; depthClearance: number } {
+  const baseThickness = Math.max(0.5, base.height - base.floorThickness) - base.magnets.depthClearance
+  const holderThickness = holderHasMagnets(holder) ? maxHolderMagnetThickness({ ...holder, height: MAX_HOLDER_HEIGHT }) : Infinity
+  const baseClearance = base.height - base.floorThickness - base.magnets.thickness
+  const holderClearance = holderThickness + holder.magnets.depthClearance - holder.magnets.thickness
+  // Floored onto the grids the controls step in, with room for float noise: 2.6 can arrive as 2.5999999999999974.
+  const below = (value: number, step: number) => Math.floor((value + 1e-6) / step) * step
+  return {
+    thickness: Math.max(0.5, Number(below(Math.min(baseThickness, holderThickness), 0.1).toFixed(6))),
+    depthClearance: Math.max(0, Number(below(Math.min(0.5, baseClearance, holderClearance), 0.05).toFixed(6))),
   }
 }
 
@@ -250,12 +303,18 @@ function migrateWorkspace(version: unknown, value: unknown): unknown {
   return MIGRATIONS.slice(version - 1).reduce((migrated, migrate) => migrate(migrated), value)
 }
 
-function validWorkspace(value: unknown): WorkspaceState | undefined {
+/** Saved or shared state that passes validation, before anything is fitted to it. */
+function checkedWorkspace(value: unknown): WorkspaceState | undefined {
   const workspace = withValidBatch(value)
   if (!isWorkspaceState(workspace, defaultWorkspace())) return undefined
   const base = { ...workspace.base } as BaseConfig & { underside?: unknown }
   delete base.underside
-  return synchronizeWorkspace({ ...workspace, base })
+  return { ...workspace, base }
+}
+
+function validWorkspace(value: unknown): WorkspaceState | undefined {
+  const workspace = checkedWorkspace(value)
+  return workspace && synchronizeWorkspace(workspace)
 }
 
 export function loadWorkspace(storage: SettingsStorage): WorkspaceState {
@@ -314,9 +373,11 @@ export function applyWorkspaceSetup(
   const migrated = migrateWorkspace(version, { ...workspace, [key]: config, shared: usesShared ? shared : workspace.shared })
   if (typeof migrated !== 'object' || migrated === null) return undefined
   const incoming = migrated as Record<string, unknown>
-  const candidate = validWorkspace({ ...workspace, [key]: incoming[key], shared: usesShared ? incoming.shared : workspace.shared })
+  const candidate = checkedWorkspace({ ...workspace, [key]: incoming[key], shared: usesShared ? incoming.shared : workspace.shared })
   if (!candidate) return undefined
-  if (!usesShared) return { workspace: candidate, part: key }
+  if (!usesShared) return { workspace: synchronizeWorkspace(candidate), part: key }
+  // The kept overrides go in before anything is fitted: fitted without them, a holder could lose slot depth for magnets
+  // an override of the recipient's had taken out, and putting the override back afterwards would not return it.
   const replaced = magnetCountKeys(candidate, key)
   const kept = Object.entries(workspace.shared.magnetCounts).filter(([footprint]) => !replaced.includes(footprint))
   const magnetCounts = { ...Object.fromEntries(kept), ...candidate.shared.magnetCounts }
@@ -633,6 +694,16 @@ function isWorkspaceState(value: unknown, template: WorkspaceState): value is Wo
     ['round', 'oval', 'flared', 'pistol'].includes(workspace.paintingTray.handle.shape) &&
     ['peg', 'ball'].includes(workspace.stem.connection) &&
     workspace.holder.groups.every((group) => SHAPES.has(group.shape)) &&
-    Object.values(workspace.shared.magnetCounts).every((count) => typeof count === 'number' && Number.isFinite(count))
+    [workspace.shared.magnetCounts, workspace.holder.magnetCounts].every(isMagnetCounts)
+  )
+}
+
+/** Count overrides are only ever counts a picker offers; anything else would lay out an impossible number of pockets. */
+function isMagnetCounts(counts: unknown): boolean {
+  return (
+    typeof counts === 'object' &&
+    counts !== null &&
+    !Array.isArray(counts) &&
+    Object.values(counts).every((count) => typeof count === 'number' && MAGNET_CHOICES.includes(count))
   )
 }

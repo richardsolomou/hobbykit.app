@@ -1,9 +1,10 @@
 import type { Mesh } from 'manifold-3d'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { bounds, font, openEdges } from './geometry.test.utils'
+import { bounds, duplicateVertices, font, openEdges, overhangs, vertices } from './geometry.test.utils'
 import {
   buildHolder,
   defaultHolderConfig,
+  holderSlotStyle,
   holderGroup,
   holderLayout,
   holderMagnetPocketCount,
@@ -13,8 +14,11 @@ import {
   maxHolderMagnetThickness,
   maxHolderSlotDepth,
   minHolderHeight,
+  withHolderSlotStyle,
 } from './holder'
+import { LABEL_MARGIN } from './label'
 import { loadManifold } from './manifold'
+import { footprintKey, standardSize } from './presets'
 import { exportSegmentsFor } from './quality'
 import type { HolderConfig } from './types'
 
@@ -498,7 +502,7 @@ describe('buildHolder', () => {
     expect(maxHolderMagnetThickness(config)).toBeCloseTo(5.75)
   })
 
-  it('uses the lowest Gridfinity height that fits the selected slot features', () => {
+  it('needs only the material the selected slot features leave above the Gridfinity foot', () => {
     const config = defaultHolderConfig()
     const shallow = {
       ...config,
@@ -507,7 +511,7 @@ describe('buildHolder', () => {
       engraving: { ...config.engraving, enabled: false },
     }
 
-    expect({ default: minHolderHeight(config), shallow: minHolderHeight(shallow) }).toEqual({ default: 14, shallow: 7 })
+    expect({ default: minHolderHeight(config), shallow: minHolderHeight(shallow) }).toEqual({ default: 10.25, shallow: 6.15 })
   })
 
   it.each(['slots', 'module'] as const)('subtracts size engraving %s', (placement) => {
@@ -528,5 +532,236 @@ describe('buildHolder', () => {
     const engraved = buildHolder(wasm, config, font).stats.volume
     expect(holderMagnetPocketCount(config)).toBe(3)
     expect(engraved).toBeLessThan(plain)
+  })
+})
+
+/** A one-slot holder of a named standard size, with the slot at the origin. */
+function lowProfile(shape: 'round' | 'oval' | 'rect' | 'polygon', label: string, changes: Partial<HolderConfig> = {}): HolderConfig {
+  const size = standardSize(shape, label)
+  const config = {
+    ...defaultHolderConfig(),
+    groups: [holderGroup('models-1', 1, { shape, width: size.width, length: size.length ?? size.width })],
+    maxColumns: 4,
+    maxRows: 4,
+    ...changes,
+  }
+  return { ...config, height: minHolderHeight(config) }
+}
+
+const withoutMagnets = (config: HolderConfig): HolderConfig => ({ ...config, magnets: { ...config.magnets, enabled: false } })
+const withMagnetThickness = (config: HolderConfig, thickness: number): HolderConfig => ({
+  ...config,
+  magnets: { ...config.magnets, thickness },
+})
+const withoutLabels = (config: HolderConfig): HolderConfig => ({ ...config, engraving: { ...config.engraving, enabled: false } })
+const labelledOnModule = (config: HolderConfig): HolderConfig => ({ ...config, engraving: { enabled: true, placement: 'module' } })
+
+/** The lowest point any cut reaches above the seam where the Gridfinity foot meets the holder's body. */
+function deepestCut(mesh: Mesh) {
+  return Math.min(...vertices(mesh).flatMap(([, , z]) => (z > 4.75 + 1e-6 ? [z] : [])))
+}
+
+/** Holes and islands in a horizontal slice, beyond the module's own outline. */
+function contoursBelowTop(mesh: Mesh, z: number) {
+  const solid = new wasm.Manifold(mesh)
+  const slice = solid.slice(z)
+  const contours = slice.toPolygons().length - 1
+  slice.delete()
+  solid.delete()
+  return contours
+}
+
+function bodies(mesh: Mesh) {
+  const solid = new wasm.Manifold(mesh)
+  const parts = solid.decompose()
+  const count = parts.length
+  for (const part of parts) part.delete()
+  solid.delete()
+  return count
+}
+
+describe('low-profile holders', () => {
+  const defaults = defaultHolderConfig()
+  const flat = { ...defaults, slotDepth: 0 }
+
+  it.each([
+    { name: 'a flat holder with no magnets or labels', config: withoutLabels(withoutMagnets(flat)), height: 5.55 },
+    {
+      name: 'a 0.1mm lip with module labels and no magnets',
+      config: labelledOnModule(withoutMagnets({ ...defaults, slotDepth: 0.1 })),
+      height: 5.55,
+    },
+    { name: 'a flat holder with in-slot labels and no magnets', config: withoutMagnets(flat), height: 5.55 },
+    { name: 'a flat holder with 1mm magnets', config: withMagnetThickness(flat, 1), height: 6.25 },
+    { name: 'a flat holder with 2mm magnets', config: flat, height: 7.25 },
+    { name: 'a flat holder with 3mm magnets', config: withMagnetThickness(flat, 3), height: 8.25 },
+    { name: 'a flat holder with 5mm magnets', config: withMagnetThickness(flat, 5), height: 10.25 },
+    { name: 'a 0.8mm lip with 1mm magnets', config: withMagnetThickness({ ...defaults, slotDepth: 0.8 }, 1), height: 7.05 },
+    { name: 'a 0.8mm lip with 2mm magnets', config: { ...defaults, slotDepth: 0.8 }, height: 8.05 },
+    { name: 'a 3mm recess with 2mm magnets', config: defaults, height: 10.25 },
+  ])('needs exactly $height mm for $name, and builds at it', ({ config, height }) => {
+    expect(minHolderHeight(config)).toBe(height)
+    const atMinimum = { ...config, height, groups: [holderGroup('models-1', 1, { width: 32 })], maxRows: 1 }
+    expect(openEdges(buildHolder(wasm, atMinimum, font).mesh)).toBe(0)
+    expect(() => buildHolder(wasm, { ...atMinimum, height: height - 0.01 }, font)).toThrow(
+      'Slots leave too little material above the Gridfinity foot',
+    )
+  })
+
+  it('rejects a negative slot depth', () => {
+    expect(() => buildHolder(wasm, { ...defaults, slotDepth: -0.1 }, font)).toThrow('Slot depth cannot be negative')
+  })
+
+  it('offers no positive slot depth to a flat holder at its minimum height, and never a negative one', () => {
+    expect(maxHolderSlotDepth({ ...flat, height: 7.25 })).toBe(0)
+    expect(maxHolderSlotDepth({ ...flat, height: 6 })).toBe(0)
+    expect(maxHolderSlotDepth(defaults)).toBe(6.75)
+  })
+
+  it.each([
+    { shape: 'round' as const, label: '32' },
+    { shape: 'oval' as const, label: '60×35.5' },
+    { shape: 'rect' as const, label: '25×50' },
+    { shape: 'polygon' as const, label: '40' },
+  ])('engraves a ring round each flat $shape $label slot as one clean body with its magnets and labels', ({ shape, label }) => {
+    for (const placement of ['slots', 'module'] as const) {
+      const config = lowProfile(shape, label, { slotDepth: 0, engraving: { enabled: true, placement } })
+      const recessed = { ...config, slotDepth: defaults.slotDepth, height: minHolderHeight({ ...config, slotDepth: defaults.slotDepth }) }
+      const [{ mesh }] = exportedModules(config)
+      const [{ mesh: recessedMesh }] = exportedModules(recessed)
+      const pockets = holderMagnetPocketCount(config)
+      const labelVolume = (built: HolderConfig) =>
+        buildHolder(wasm, withoutLabels(built), font).stats.volume - buildHolder(wasm, built, font).stats.volume
+
+      expect(bodies(mesh)).toBe(1)
+      expect(openEdges(mesh)).toBe(0)
+      expect(duplicateVertices(mesh)).toBe(0)
+      expect(overhangs(mesh)).toEqual(overhangs(recessedMesh))
+      expect(deepestCut(mesh)).toBeGreaterThanOrEqual(4.75 + 0.4 - 1e-4)
+      expect(pockets).toBeGreaterThan(0)
+      expect(contoursBelowTop(mesh, config.height - 1)).toBe(pockets)
+      // The ring's groove and the island it encloses, round the pockets.
+      expect(contoursBelowTop(mesh, config.height - 0.2)).toBeGreaterThanOrEqual(pockets + 2)
+      // Labels fit wherever they fit on the recessed holder, and in-slot labels always fit.
+      expect(labelVolume(config) > 0).toBe(labelVolume(recessed) > 0)
+      if (placement === 'slots') expect(labelVolume(config)).toBeGreaterThan(0)
+    }
+  })
+
+  it.each([
+    { label: '32', diameter: 5 },
+    // A wide magnet pushes the label out towards the ring.
+    { label: '28.5', diameter: 8 },
+  ])('keeps in-slot labels clear inside the ring engraved round a flat $label slot with $diameter mm magnets', ({ label, diameter }) => {
+    const config = lowProfile('round', label, { slotDepth: 0, magnets: { ...defaults.magnets, diameter } })
+    const { mesh } = buildHolder(wasm, config, font)
+    const ringOuter = (Number(label) + config.slotClearance) / 2
+    const ringInner = ringOuter - 0.8
+    const grooveFloor = vertices(mesh).filter(([, , z]) => Math.abs(z - (config.height - 0.4)) < 1e-4)
+    const radii = grooveFloor.map(([x, y]) => Math.hypot(x, y))
+
+    expect(radii.some((r) => Math.abs(r - ringOuter) < 0.01)).toBe(true)
+    expect(radii.some((r) => Math.abs(r - ringInner) < 0.01)).toBe(true)
+    expect(radii.some((r) => r < ringInner - LABEL_MARGIN)).toBe(true)
+    expect(radii.filter((r) => r > ringInner - LABEL_MARGIN + 0.01 && r < ringInner - 0.01)).toEqual([])
+  })
+
+  it('cuts a 0.8mm micro-lip recess at 8.05mm with 5×2mm magnets', () => {
+    const config = { ...defaults, slotDepth: 0.8, height: 8.05 }
+    const [{ mesh }] = exportedModules(config)
+    const [{ mesh: recessed }] = exportedModules(defaults)
+    expect(openEdges(mesh)).toBe(0)
+    expect(duplicateVertices(mesh)).toBe(0)
+    expect(overhangs(mesh)).toEqual(overhangs(recessed))
+    expect(bounds(mesh).max[2]).toBeCloseTo(8.05, 5)
+    expect(slotsCut(mesh, config)).toBe(holderLayout(config).slotCenters.length)
+  })
+
+  it.each([
+    { style: 'recessed' as const, slotDepth: 3, height: 14 },
+    { style: 'micro-lip' as const, slotDepth: 0.8, height: 8.05 },
+    { style: 'flat' as const, slotDepth: 0, height: 7.25 },
+  ])('sets and recognises the $style slot style', ({ style, slotDepth, height }) => {
+    const styled = withHolderSlotStyle(defaults, style)
+    expect(styled).toMatchObject({ slotDepth, height })
+    expect(holderSlotStyle(styled)).toBe(style)
+  })
+
+  it('recognises no slot style for custom dimensions', () => {
+    expect(holderSlotStyle({ ...defaults, slotDepth: 0, height: 14 })).toBeUndefined()
+    expect(holderSlotStyle({ ...defaults, slotDepth: 0.8, height: 8.1 })).toBeUndefined()
+  })
+
+  it('reserves no magnet depth when no slot takes a magnet, and builds at that height', () => {
+    const config: HolderConfig = {
+      ...flat,
+      groups: [holderGroup('models-1', 1, { width: 32 })],
+      maxRows: 1,
+      magnetCounts: { [footprintKey('round', 32, 32)]: 0 },
+    }
+    expect(config.magnets.enabled).toBe(true)
+    expect(holderMagnetPocketCount(config)).toBe(0)
+    expect(minHolderHeight(config)).toBe(5.55)
+    const [{ mesh }] = exportedModules({ ...config, height: 5.55 })
+    expect(bodies(mesh)).toBe(1)
+    expect(openEdges(mesh)).toBe(0)
+    expect(duplicateVertices(mesh)).toBe(0)
+    expect(() => buildHolder(wasm, { ...config, height: 5.54 }, font)).toThrow('Slots leave too little material above the Gridfinity foot')
+  })
+
+  it('reserves no magnet depth for a group the plan leaves out', () => {
+    const config: HolderConfig = {
+      ...flat,
+      groups: [holderGroup('small', 1, { width: 15 }), holderGroup('large', 1, { width: 50 })],
+      maxColumns: 1,
+      maxRows: 1,
+    }
+    expect(holderSlotMagnetCenters(config.groups[1], config).length).toBeGreaterThan(0)
+    expect(holderPlan(config).omitted.map((group) => group.id)).toEqual(['large'])
+    expect(holderMagnetPocketCount(config)).toBe(0)
+    expect(minHolderHeight(config)).toBe(5.55)
+    const [{ mesh }] = exportedModules({ ...config, height: 5.55 })
+    expect(openEdges(mesh)).toBe(0)
+    expect(bounds(mesh).max[2] - bounds(mesh).min[2]).toBeCloseTo(5.55, 6)
+  })
+
+  it('stops a flat ring short of magnet pockets it would open into', () => {
+    const config: HolderConfig = {
+      ...flat,
+      groups: [holderGroup('models-1', 1, { shape: 'polygon', width: 24 })],
+      maxRows: 1,
+      slotClearance: 0.1,
+      baseWallThickness: 1,
+      magnetBossWall: 0.4,
+      magnetCounts: { [footprintKey('polygon', 24, 24)]: 2 },
+      magnets: { ...flat.magnets, diameter: 8, clearance: 0.6 },
+    }
+    const height = minHolderHeight(config)
+    const [{ mesh }] = exportedModules({ ...config, height })
+    expect(bodies(mesh)).toBe(1)
+    expect(openEdges(mesh)).toBe(0)
+    expect(duplicateVertices(mesh)).toBe(0)
+
+    // Halfway down the groove, everything within 0.75mm of a pocket is solid apart from the pocket itself.
+    const radius = (config.magnets.diameter + config.magnets.clearance) / 2
+    const { slotCenters } = holderLayout(config)
+    const centers = slotCenters.flatMap((slot) => holderSlotMagnetCenters(slot, config).map(({ x, y }) => [slot.x + x, slot.y + y]))
+    expect(centers).toHaveLength(2)
+    const solid = new wasm.Manifold(mesh)
+    const slice = solid.slice(height - 0.2)
+    for (const [x, y] of centers) {
+      const around = wasm.CrossSection.circle(radius + 0.75, 256).translate([x, y])
+      const open = around.subtract(slice)
+      expect(open.area()).toBeLessThanOrEqual(Math.PI * radius ** 2 + 1e-3)
+      expect(open.area()).toBeGreaterThan(Math.PI * radius ** 2 * 0.99)
+      open.delete()
+      around.delete()
+    }
+    slice.delete()
+    solid.delete()
+  })
+
+  it('raises a recessed holder past 14mm when its magnets need the room', () => {
+    expect(withHolderSlotStyle(withMagnetThickness(defaults, 8), 'recessed')).toMatchObject({ slotDepth: 3, height: 16.25 })
   })
 })
