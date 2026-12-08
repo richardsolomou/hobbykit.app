@@ -62,6 +62,9 @@ export function HolderPanel({
   setSharedLabels,
   resets,
 }: Props) {
+  // A change to what is cut under the slots keeps a holder in its slot style, at the height that style now asks for.
+  const slotStyle = holderSlotStyle(holder)
+  const setStyledHolder = (next: HolderConfig) => setHolder(slotStyle ? withHolderSlotStyle(next, slotStyle) : next)
   // The holder grows to fit a deeper slot, so depth is limited only by the tallest holder.
   const maxSlotDepth = maxHolderSlotDepth({ ...holder, height: MAX_HOLDER_HEIGHT })
   const requestedModels = holder.groups.reduce((total, group) => total + group.quantity, 0)
@@ -96,7 +99,7 @@ export function HolderPanel({
           groups={holder.groups}
           fittedByGroup={fittedByGroup}
           spareByGroup={spareByGroup}
-          onChange={(groups) => setHolder({ ...holder, groups })}
+          onChange={(groups) => setStyledHolder({ ...holder, groups })}
         />
       </Section>
 
@@ -197,7 +200,7 @@ export function HolderPanel({
       >
         <PictureChoice
           label="Slot style"
-          value={holderSlotStyle(holder)}
+          value={slotStyle}
           options={SLOT_STYLES}
           onChange={(style) => setHolder(withHolderSlotStyle(holder, style))}
         />
@@ -234,7 +237,7 @@ export function HolderPanel({
             defaultValue={HOLDER_DEFAULTS.engraving.placement}
             options={ENGRAVING_PLACEMENTS}
             columns={4}
-            onChange={(placement) => setHolder({ ...holder, engraving: { ...holder.engraving, placement } })}
+            onChange={(placement) => setStyledHolder({ ...holder, engraving: { ...holder.engraving, placement } })}
           />
         )}
       </Section>
@@ -251,7 +254,7 @@ export function HolderPanel({
           label="Slot magnets"
           checked={holder.magnets.enabled}
           defaultChecked={HOLDER_DEFAULTS.magnets.enabled}
-          onChange={(enabled) => setHolder({ ...holder, magnets: { ...holder.magnets, enabled } })}
+          onChange={(enabled) => setStyledHolder({ ...holder, magnets: { ...holder.magnets, enabled } })}
         />
         {holder.magnets.enabled && (
           <>

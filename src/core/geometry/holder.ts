@@ -24,6 +24,8 @@ const MIN_SLOT_FLOOR_THICKNESS = 0.4
 const ENGRAVING_DEPTH = 0.4
 /** Width of the groove that marks where each miniature stands on a flat holder: two nozzle lines. */
 const RING_WIDTH = 0.8
+/** Wall a flat holder's groove keeps from a magnet pocket it would otherwise open into: two nozzle lines. */
+const RING_WALL_CLEARANCE = 0.8
 const HEX_ROW_HEIGHT = Math.sqrt(3) / 2
 /** A slot reaching the wall touches it at a vertex, which a slicer welds into a non-manifold edge. */
 export const MIN_EDGE_SPACING = 0.05
@@ -208,10 +210,15 @@ function maxPossibleGroupQuantity(
 const exact = (value: number) => Number(value.toFixed(6))
 const FOOT_TOP = PROFILE.at(-1)!.z
 
+/** Whether any slot gets a magnet pocket: magnets on, and at least one group whose footprint takes one. */
+export function holderHasMagnets(config: HolderConfig): boolean {
+  return config.magnets.enabled && config.groups.some((group) => holderSlotMagnetCenters(group, config).length > 0)
+}
+
 /** How far below the slot floor something is cut: the magnet pockets or labels engraved in the slots. */
 function underSlotCut(config: HolderConfig) {
   return Math.max(
-    config.magnets.enabled ? config.magnets.thickness + config.magnets.depthClearance : 0,
+    holderHasMagnets(config) ? config.magnets.thickness + config.magnets.depthClearance : 0,
     config.engraving.enabled && config.engraving.placement === 'slots' ? ENGRAVING_DEPTH : 0,
   )
 }
@@ -815,8 +822,17 @@ function buildSingleHolder(wasm: ManifoldToplevel, { config, layout }: HolderMod
     const cutters: Manifold[] = []
     if (flat) {
       // A flat holder marks each slot with a groove just inside its outline instead of a recess.
-      const rings = slotOutlines.map((outline) => own(outline.subtract(own(outline.offset(-RING_WIDTH)))))
-      const ringCut = own(own(CrossSection.union(rings)).extrude(ENGRAVING_DEPTH + 0.01))
+      let rings = own(CrossSection.union(slotOutlines.map((outline) => own(outline.subtract(own(outline.offset(-RING_WIDTH)))))))
+      if (config.magnets.enabled) {
+        // Big magnets near a thin wall can reach the groove, which would open their pockets sideways; it stops short of them.
+        const radius = (config.magnets.diameter + config.magnets.clearance) / 2 + RING_WALL_CLEARANCE
+        const keepoutDisc = own(CrossSection.circle(radius, segmentsFor(radius * 2, 32)))
+        const keepouts = layout.slotCenters.flatMap((slot) =>
+          holderSlotMagnetCenters(slot, config).map((center) => own(keepoutDisc.translate([slot.x + center.x, slot.y + center.y]))),
+        )
+        if (keepouts.length > 0) rings = own(rings.subtract(own(CrossSection.union(keepouts))))
+      }
+      const ringCut = own(rings.extrude(ENGRAVING_DEPTH + 0.01))
       cutters.push(own(ringCut.translate([0, 0, config.height - ENGRAVING_DEPTH])))
     } else {
       const slotCut = own(own(CrossSection.union(slotOutlines)).extrude(config.slotDepth + 0.01))

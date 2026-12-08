@@ -1,9 +1,13 @@
 import {
   defaultHolderConfig,
+  holderHasMagnets,
+  holderSlotStyle,
   MAX_HOLDER_HEIGHT,
   maxHolderMagnetThickness,
   maxHolderSlotDepth,
   minHolderHeight,
+  withHolderSlotStyle,
+  type HolderSlotStyle,
 } from '../core/geometry/holder'
 import {
   defaultPaintingTrayConfig,
@@ -154,14 +158,17 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
       },
       pinned: legacyPattern && !fiveCross && !pins.includes('ribs') ? [...pins, 'ribs'] : pins,
     }),
-    holder: fittedHolder({
-      ...state.holder,
-      baseWallThickness: shared.wallThickness,
-      magnetBossWall: shared.magnetBossWall,
-      magnetCounts: shared.magnetCounts,
-      engraving: { ...state.holder.engraving, enabled: shared.labelsEnabled },
-      magnets: { ...state.holder.magnets, ...shared.magnets },
-    }),
+    holder: fittedHolder(
+      {
+        ...state.holder,
+        baseWallThickness: shared.wallThickness,
+        magnetBossWall: shared.magnetBossWall,
+        magnetCounts: shared.magnetCounts,
+        engraving: { ...state.holder.engraving, enabled: shared.labelsEnabled },
+        magnets: { ...state.holder.magnets, ...shared.magnets },
+      },
+      holderSlotStyle(state.holder),
+    ),
     paintingTray: {
       ...state.paintingTray,
       height: atLeast(state.paintingTray.height, minimumPaintingTrayHeight({ magnets: shared.magnets })),
@@ -176,7 +183,9 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
  * A holder tall enough for everything cut into it, and no taller than the panel allows. Height gives way first, so the
  * slot depth someone chose survives; only a holder already at its tallest gets shallower slots.
  */
-function fittedHolder(holder: HolderConfig): HolderConfig {
+function fittedHolder(projected: HolderConfig, style: HolderSlotStyle | undefined): HolderConfig {
+  // A holder in a slot style stays in it, at whatever height the style now asks for, whichever way the shared settings moved.
+  const holder = style ? withHolderSlotStyle(projected, style) : projected
   const minHeight = minHolderHeight(holder)
   const fitted = { ...holder, height: Math.min(MAX_HOLDER_HEIGHT, Math.max(holder.height, minHeight)) }
   if (minHeight <= MAX_HOLDER_HEIGHT + 1e-9) return fitted
@@ -185,12 +194,13 @@ function fittedHolder(holder: HolderConfig): HolderConfig {
 
 /**
  * The thickest shared magnets, and the most depth clearance behind them, that the base and the holder both take. A holder
- * grows to 42mm and gives up slot depth there to fit its magnets, so only a holder at 42mm with no recess limits them:
- * a deep recess chosen while magnets were off must not shrink the magnets every other generator uses.
+ * grows to 42mm to fit its magnets, so it limits them only by what its recess leaves at 42mm, and a holder with no
+ * magnet pockets limits nothing: a deep recess chosen while magnets were off must not shrink the magnets every other
+ * generator uses, and a magnet change must never take slot depth someone chose.
  */
 export function sharedMagnetLimits(base: BaseConfig, holder: HolderConfig): { thickness: number; depthClearance: number } {
   const baseThickness = Math.max(0.5, base.height - base.floorThickness) - base.magnets.depthClearance
-  const holderThickness = maxHolderMagnetThickness({ ...holder, height: MAX_HOLDER_HEIGHT, slotDepth: 0 })
+  const holderThickness = holderHasMagnets(holder) ? maxHolderMagnetThickness({ ...holder, height: MAX_HOLDER_HEIGHT }) : Infinity
   const baseClearance = base.height - base.floorThickness - base.magnets.thickness
   const holderClearance = holderThickness + holder.magnets.depthClearance - holder.magnets.thickness
   return {

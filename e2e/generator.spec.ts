@@ -1169,11 +1169,10 @@ test('offers only holder heights that fit the selected slot features', async ({ 
   await expect(height).toHaveValue('6.55')
 })
 
-test('lowers a holder to a micro-lip or flat slots, and back from custom dimensions', async ({ page }) => {
+test('lowers a holder to a micro-lip or flat slots and exports it at that height', async ({ page }) => {
   await visit(page, 'Holders')
   const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
   const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
-  const styles = page.getByRole('radiogroup', { name: 'Slot style' }).getByRole('radio')
   await expect(picked(page, 'Slot style', 'Recessed')).toBeChecked()
   await expect(height).toHaveValue('14.00')
   await expect(depth).toHaveValue('3.0')
@@ -1198,14 +1197,31 @@ test('lowers a holder to a micro-lip or flat slots, and back from custom dimensi
   await expect(depth).toHaveValue('0.0')
   await expect(page.getByText('flat', { exact: true })).toBeVisible()
   expect(await downloadedHeight(page)).toBeCloseTo(7.25, 3)
+})
 
-  await height.fill('14')
-  await height.press('Enter')
+test('lowers a holder set by hand back to the flat style height', async ({ page }) => {
+  await visit(page, 'Holders')
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
+  const styles = page.getByRole('radiogroup', { name: 'Slot style' }).getByRole('radio')
+  await depth.fill('0')
+  await depth.press('Enter')
+  await expect(page.getByText('flat', { exact: true })).toBeVisible()
+  await expect(height).toHaveValue('14.00')
   await expect(tall(page)).toHaveText('14')
   for (const style of await styles.all()) await expect(style).not.toBeChecked()
+
   await pickChoice(page, 'Slot style', 'Flat')
   await expect(tall(page)).toHaveText('7.25')
   await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+  await expect(height).toHaveValue('7.25')
+})
+
+test('raises a low-profile holder for thicker shared magnets and lowers it again', async ({ page }) => {
+  await visit(page, 'Holders')
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
+  await pickChoice(page, 'Slot style', 'Flat')
   await expect(height).toHaveValue('7.25')
 
   // Thicker shared magnets raise the low holder rather than being held to what fits it now.
@@ -1216,6 +1232,13 @@ test('lowers a holder to a micro-lip or flat slots, and back from custom dimensi
   await expect(height).toHaveValue('7.75')
   await expect(depth).toHaveValue('0.0')
   await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+
+  await thickness.fill('2')
+  await thickness.press('Enter')
+  await expect(height).toHaveValue('7.25')
+  await expect(depth).toHaveValue('0.0')
+  await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+  await expect(tall(page)).toHaveText('7.25')
 })
 
 test('moves to a second column when the row constraint requires it', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { holderSlotMagnetCenters, minHolderHeight, withHolderSlotStyle } from '../core/geometry/holder'
+import { holderSlotMagnetCenters, holderSlotStyle, minHolderHeight, withHolderSlotStyle } from '../core/geometry/holder'
 import type { HolderConfig } from '../core/geometry/types'
 import { footprintKey, pinned, resized, sizeDefaults } from '../core/geometry/presets'
 import {
@@ -793,9 +793,8 @@ describe('low-profile holders', () => {
     })
     expect(deep.holder).toMatchObject({ slotDepth: 36.4, height: 42 })
     const limits = sharedMagnetLimits(deep.base, deep.holder)
+    expect(limits).toEqual({ thickness: 2.9, depthClearance: 0.5 })
     expect(limits).toEqual(sharedMagnetLimits(workspace.base, workspace.holder))
-    expect(limits.thickness).toBeGreaterThanOrEqual(deep.shared.magnets.thickness)
-    expect(limits.depthClearance).toBe(0.5)
 
     // Magnets at those limits still fit once the holder takes them back, by giving up slot depth at 42mm.
     const thickest = withSharedMagnets(deep, { thickness: limits.thickness, depthClearance: limits.depthClearance })
@@ -804,6 +803,61 @@ describe('low-profile holders', () => {
     expect(magnetised.holder.height).toBe(42)
     expect(magnetised.holder.slotDepth).toBeLessThan(36.4)
     expect(minHolderHeight(magnetised.holder)).toBeLessThanOrEqual(42)
+  })
+
+  it('caps the shared magnets at what a 42mm holder with a deep recess and magnets has left, so its slot depth stays', () => {
+    const deep = withHolder((holder) => ({ ...holder, slotDepth: 34.7, height: 42 }))
+    expect(deep.holder).toMatchObject({ slotDepth: 34.7, height: 42 })
+    const limits = sharedMagnetLimits(deep.base, deep.holder)
+    expect(limits.thickness).toBe(2)
+    expect(limits.depthClearance).toBeCloseTo(0.15, 6)
+
+    // Scrubbing to the cap and back leaves the recess as it was; one step past the cap would have cut into it.
+    const scrubbed = withSharedMagnets(withSharedMagnets(deep, { thickness: limits.thickness }), { thickness: 2 })
+    expect(scrubbed.holder).toMatchObject({ slotDepth: 34.7, height: 42 })
+    expect(withSharedMagnets(deep, { thickness: limits.thickness + 0.1 }).holder.slotDepth).toBeLessThan(34.7)
+  })
+
+  it.each([
+    { style: 'flat' as const, height: 7.25 },
+    { style: 'micro-lip' as const, height: 8.05 },
+  ])('leaves the shared magnet limits alone for a $style holder with magnets', ({ style, height }) => {
+    const workspace = defaultWorkspace()
+    const styled = withHolder((holder) => withHolderSlotStyle(holder, style))
+    expect(styled.holder.height).toBe(height)
+    expect(styled.holder.magnets.enabled).toBe(true)
+    expect(sharedMagnetLimits(styled.base, styled.holder)).toEqual({ thickness: 2.9, depthClearance: 0.5 })
+    expect(sharedMagnetLimits(styled.base, styled.holder)).toEqual(sharedMagnetLimits(workspace.base, workspace.holder))
+  })
+
+  it.each([
+    { style: 'flat' as const, slotDepth: 0, height: 7.25, thicker: 8.25 },
+    { style: 'micro-lip' as const, slotDepth: 0.8, height: 8.05, thicker: 9.05 },
+  ])('keeps a $style holder at its style height as the shared magnets grow and shrink back', ({ style, slotDepth, height, thicker }) => {
+    const styled = withHolder((holder) => withHolderSlotStyle(holder, style))
+    const grown = withSharedMagnets(styled, { thickness: 3 })
+    expect(grown.holder).toMatchObject({ slotDepth, height: thicker })
+    expect(holderSlotStyle(grown.holder)).toBe(style)
+
+    const shrunk = withSharedMagnets(grown, { thickness: 2 })
+    expect(shrunk.holder).toMatchObject({ slotDepth, height })
+    expect(holderSlotStyle(shrunk.holder)).toBe(style)
+  })
+
+  it('keeps a flat holder at its style height when labels are turned off and the shared settings reset', () => {
+    const grown = withSharedMagnets(
+      withHolder((holder) => withHolderSlotStyle(holder, 'flat')),
+      { thickness: 3 },
+    )
+    const unlabelled = synchronizeWorkspace({ ...grown, shared: { ...grown.shared, labelsEnabled: false } })
+    expect(unlabelled.holder).toMatchObject({ slotDepth: 0, height: 8.25 })
+    expect(resetShared(unlabelled).holder).toMatchObject({ slotDepth: 0, height: 7.25 })
+  })
+
+  it('leaves a holder height set by hand where it is when the shared magnets shrink', () => {
+    const custom = withHolder((holder) => ({ ...holder, slotDepth: 1.5, height: 12 }))
+    expect(holderSlotStyle(custom.holder)).toBeUndefined()
+    expect(withSharedMagnets(custom, { thickness: 1 }).holder).toMatchObject({ slotDepth: 1.5, height: 12 })
   })
 
   it('never lets a holder grow past 42mm', () => {

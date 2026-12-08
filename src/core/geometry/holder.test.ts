@@ -6,6 +6,7 @@ import {
   defaultHolderConfig,
   holderSlotStyle,
   holderGroup,
+  holderHasMagnets,
   holderLayout,
   holderMagnetPocketCount,
   holderPlan,
@@ -18,7 +19,7 @@ import {
 } from './holder'
 import { LABEL_MARGIN } from './label'
 import { loadManifold } from './manifold'
-import { standardSize } from './presets'
+import { footprintKey, standardSize } from './presets'
 import { exportSegmentsFor } from './quality'
 import type { HolderConfig } from './types'
 
@@ -690,6 +691,60 @@ describe('low-profile holders', () => {
   it('recognises no slot style for custom dimensions', () => {
     expect(holderSlotStyle({ ...defaults, slotDepth: 0, height: 14 })).toBeUndefined()
     expect(holderSlotStyle({ ...defaults, slotDepth: 0.8, height: 8.1 })).toBeUndefined()
+  })
+
+  it('reserves no magnet depth when no slot takes a magnet, and builds at that height', () => {
+    const config: HolderConfig = {
+      ...flat,
+      groups: [holderGroup('models-1', 1, { width: 32 })],
+      maxRows: 1,
+      magnetCounts: { [footprintKey('round', 32, 32)]: 0 },
+    }
+    expect(config.magnets.enabled).toBe(true)
+    expect(holderHasMagnets(config)).toBe(false)
+    expect(holderMagnetPocketCount(config)).toBe(0)
+    expect(minHolderHeight(config)).toBe(5.55)
+    const [{ mesh }] = exportedModules({ ...config, height: 5.55 })
+    expect(bodies(mesh)).toBe(1)
+    expect(openEdges(mesh)).toBe(0)
+    expect(duplicateVertices(mesh)).toBe(0)
+    expect(() => buildHolder(wasm, { ...config, height: 5.54 }, font)).toThrow('Slots leave too little material above the Gridfinity foot')
+  })
+
+  it('stops a flat ring short of magnet pockets it would open into', () => {
+    const config: HolderConfig = {
+      ...flat,
+      groups: [holderGroup('models-1', 1, { shape: 'polygon', width: 24 })],
+      maxRows: 1,
+      slotClearance: 0.1,
+      baseWallThickness: 1,
+      magnetBossWall: 0.4,
+      magnetCounts: { [footprintKey('polygon', 24, 24)]: 2 },
+      magnets: { ...flat.magnets, diameter: 8, clearance: 0.6 },
+    }
+    const height = minHolderHeight(config)
+    const [{ mesh }] = exportedModules({ ...config, height })
+    expect(bodies(mesh)).toBe(1)
+    expect(openEdges(mesh)).toBe(0)
+    expect(duplicateVertices(mesh)).toBe(0)
+
+    // Halfway down the groove, everything within 0.75mm of a pocket is solid apart from the pocket itself.
+    const radius = (config.magnets.diameter + config.magnets.clearance) / 2
+    const { slotCenters } = holderLayout(config)
+    const centers = slotCenters.flatMap((slot) => holderSlotMagnetCenters(slot, config).map(({ x, y }) => [slot.x + x, slot.y + y]))
+    expect(centers).toHaveLength(2)
+    const solid = new wasm.Manifold(mesh)
+    const slice = solid.slice(height - 0.2)
+    for (const [x, y] of centers) {
+      const around = wasm.CrossSection.circle(radius + 0.75, 256).translate([x, y])
+      const open = around.subtract(slice)
+      expect(open.area()).toBeLessThanOrEqual(Math.PI * radius ** 2 + 1e-3)
+      expect(open.area()).toBeGreaterThan(Math.PI * radius ** 2 * 0.99)
+      open.delete()
+      around.delete()
+    }
+    slice.delete()
+    solid.delete()
   })
 
   it('raises a recessed holder past 14mm when its magnets need the room', () => {
