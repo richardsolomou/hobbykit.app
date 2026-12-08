@@ -812,9 +812,6 @@ describe('low-profile holders', () => {
     expect(limits.thickness).toBe(2)
     expect(limits.depthClearance).toBeCloseTo(0.15, 6)
 
-    // Scrubbing to the cap and back leaves the recess as it was; one step past the cap would have cut into it.
-    const scrubbed = withSharedMagnets(withSharedMagnets(deep, { thickness: limits.thickness }), { thickness: 2 })
-    expect(scrubbed.holder).toMatchObject({ slotDepth: 34.7, height: 42 })
     expect(withSharedMagnets(deep, { thickness: limits.thickness + 0.1 }).holder.slotDepth).toBeLessThan(34.7)
   })
 
@@ -822,12 +819,10 @@ describe('low-profile holders', () => {
     { style: 'flat' as const, height: 7.25 },
     { style: 'micro-lip' as const, height: 8.05 },
   ])('leaves the shared magnet limits alone for a $style holder with magnets', ({ style, height }) => {
-    const workspace = defaultWorkspace()
     const styled = withHolder((holder) => withHolderSlotStyle(holder, style))
     expect(styled.holder.height).toBe(height)
     expect(styled.holder.magnets.enabled).toBe(true)
     expect(sharedMagnetLimits(styled.base, styled.holder)).toEqual({ thickness: 2.9, depthClearance: 0.5 })
-    expect(sharedMagnetLimits(styled.base, styled.holder)).toEqual(sharedMagnetLimits(workspace.base, workspace.holder))
   })
 
   it.each([

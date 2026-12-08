@@ -6,7 +6,6 @@ import {
   defaultHolderConfig,
   holderSlotStyle,
   holderGroup,
-  holderHasMagnets,
   holderLayout,
   holderMagnetPocketCount,
   holderPlan,
@@ -701,7 +700,6 @@ describe('low-profile holders', () => {
       magnetCounts: { [footprintKey('round', 32, 32)]: 0 },
     }
     expect(config.magnets.enabled).toBe(true)
-    expect(holderHasMagnets(config)).toBe(false)
     expect(holderMagnetPocketCount(config)).toBe(0)
     expect(minHolderHeight(config)).toBe(5.55)
     const [{ mesh }] = exportedModules({ ...config, height: 5.55 })
