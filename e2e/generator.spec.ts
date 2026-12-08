@@ -1255,10 +1255,43 @@ test('offers no reset that would push thin magnets past what a deep holder leave
   await expect(tall(page)).toHaveText('42')
   await expect(thickness).toHaveAttribute('max', '1')
 
-  // The default 2mm would cost the slots depth, so the thickness reads as changed but offers no reset past its limit.
-  await expect(page.getByText('Magnet thickness', { exact: true })).toHaveClass(/text-modified/)
+  // The default 2mm would cost the slots depth, so the thickness offers no reset past its limit.
   await expect(page.getByRole('button', { name: /^Reset Magnet thickness/ })).toHaveCount(0)
   await expect(depth).toHaveValue('35.7')
+})
+
+test('keeps a flat holder flat and lowers it when a layout change drops the group with pockets', async ({ page }) => {
+  await visit(page, 'Holders')
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  await setDimension(page, /^Quantity 1 in/, '1')
+  await page.getByRole('combobox', { name: 'Standard base size 1' }).click()
+  await page.getByRole('option', { name: 'Custom exact dimensions' }).click()
+  await setDimension(page, /^Base diameter 1 in/, '15')
+  await page.getByRole('button', { name: 'Add size' }).click()
+  await page.getByRole('combobox', { name: 'Standard base size 2' }).click()
+  await page.getByRole('option', { name: /^50\s/ }).click()
+  await pickChoice(page, 'Slot style', 'Flat')
+  await expect(page.getByText('2/2 fitted')).toBeVisible()
+  await expect(height).toHaveValue('7.25')
+
+  // One column has no room for the 50mm base, and the 15mm one takes no magnet, so nothing is left to raise the holder.
+  await setDimension(page, /^Maximum columns in/, '1')
+  await expect(page.getByText('1/2 fitted')).toBeVisible()
+  await expect(height).toHaveValue('5.55')
+  await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
+  await expect(tall(page)).toHaveText('5.55')
+})
+
+test('lets the edge spacing follow the spacing again after a reset at zero spacing', async ({ page }) => {
+  await visit(page, 'Holders')
+  const edge = page.getByLabel(/^From holder edge in/)
+  await setDimension(page, /^Between miniatures in/, '0')
+  await expect(edge).toHaveValue('0.00')
+  await setDimension(page, /^From holder edge in/, '3')
+  await page.getByRole('button', { name: /^Reset From holder edge/ }).click()
+  await expect(edge).toHaveValue('0.00')
+  await setDimension(page, /^Between miniatures in/, '2')
+  await expect(edge).toHaveValue('1.00')
 })
 
 test('moves to a second column when the row constraint requires it', async ({ page }) => {

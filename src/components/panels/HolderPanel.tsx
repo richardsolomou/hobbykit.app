@@ -62,7 +62,8 @@ export function HolderPanel({
   setSharedLabels,
   resets,
 }: Props) {
-  // A change to what is cut under the slots keeps a holder in its slot style, at the height that style now asks for.
+  // Any change but height, depth or style keeps a holder in its slot style, at the height that style now asks for: a layout
+  // change can drop a group, and with it the pockets or labels that set the style's height.
   const slotStyle = holderSlotStyle(holder)
   const setStyledHolder = (next: HolderConfig) => setHolder(slotStyle ? withHolderSlotStyle(next, slotStyle) : next)
   // The holder grows to fit a deeper slot, so depth is limited only by the tallest holder.
@@ -120,7 +121,7 @@ export function HolderPanel({
           step={1}
           unit=""
           defaultValue={HOLDER_DEFAULTS.maxColumns}
-          onChange={(maxColumns) => setHolder({ ...holder, maxColumns: Math.round(maxColumns) })}
+          onChange={(maxColumns) => setStyledHolder({ ...holder, maxColumns: Math.round(maxColumns) })}
         />
         <Dimension
           label="Maximum rows"
@@ -131,7 +132,7 @@ export function HolderPanel({
           step={1}
           unit=""
           defaultValue={HOLDER_DEFAULTS.maxRows}
-          onChange={(maxRows) => setHolder({ ...holder, maxRows: Math.round(maxRows) })}
+          onChange={(maxRows) => setStyledHolder({ ...holder, maxRows: Math.round(maxRows) })}
         />
         <Dimension
           label="Between miniatures"
@@ -142,7 +143,7 @@ export function HolderPanel({
           step={0.5}
           defaultValue={HOLDER_DEFAULTS.spacing}
           onChange={(spacing) =>
-            setHolder({
+            setStyledHolder({
               ...holder,
               spacing,
               edgeSpacing: holder.edgeSpacing === holder.spacing / 2 ? spacing / 2 : holder.edgeSpacing,
@@ -153,17 +154,18 @@ export function HolderPanel({
           label="From holder edge"
           advanced
           value={holder.edgeSpacing}
-          min={MIN_EDGE_SPACING}
+          // It follows half the spacing until set, so its reset must reach zero spacing's zero; slots keep their margin anyway.
+          min={Math.min(MIN_EDGE_SPACING, holder.spacing / 2)}
           max={10}
           step={0.05}
           defaultValue={holder.spacing / 2}
-          onChange={(edgeSpacing) => setHolder({ ...holder, edgeSpacing })}
+          onChange={(edgeSpacing) => setStyledHolder({ ...holder, edgeSpacing })}
         />
         <ToggleSetting
           label="Split into modules"
           checked={holder.splitGroups}
           defaultChecked={HOLDER_DEFAULTS.splitGroups}
-          onChange={(splitGroups) => setHolder({ ...holder, splitGroups })}
+          onChange={(splitGroups) => setStyledHolder({ ...holder, splitGroups })}
         />
         <div className="space-y-1 border-y border-border py-3 text-xs">
           {plan.modules.map((module, index) => (
@@ -221,7 +223,7 @@ export function HolderPanel({
           max={2}
           step={0.1}
           defaultValue={HOLDER_DEFAULTS.slotClearance}
-          onChange={(slotClearance) => setHolder({ ...holder, slotClearance })}
+          onChange={(slotClearance) => setStyledHolder({ ...holder, slotClearance })}
         />
         <ToggleSetting
           label="Labels"
