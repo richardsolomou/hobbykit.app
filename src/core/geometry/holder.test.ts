@@ -709,6 +709,22 @@ describe('low-profile holders', () => {
     expect(() => buildHolder(wasm, { ...config, height: 5.54 }, font)).toThrow('Slots leave too little material above the Gridfinity foot')
   })
 
+  it('reserves no magnet depth for a group the plan leaves out', () => {
+    const config: HolderConfig = {
+      ...flat,
+      groups: [holderGroup('small', 1, { width: 15 }), holderGroup('large', 1, { width: 50 })],
+      maxColumns: 1,
+      maxRows: 1,
+    }
+    expect(holderSlotMagnetCenters(config.groups[1], config).length).toBeGreaterThan(0)
+    expect(holderPlan(config).omitted.map((group) => group.id)).toEqual(['large'])
+    expect(holderMagnetPocketCount(config)).toBe(0)
+    expect(minHolderHeight(config)).toBe(5.55)
+    const [{ mesh }] = exportedModules({ ...config, height: 5.55 })
+    expect(openEdges(mesh)).toBe(0)
+    expect(bounds(mesh).max[2] - bounds(mesh).min[2]).toBeCloseTo(5.55, 6)
+  })
+
   it('stops a flat ring short of magnet pockets it would open into', () => {
     const config: HolderConfig = {
       ...flat,

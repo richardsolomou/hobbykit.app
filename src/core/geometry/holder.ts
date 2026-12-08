@@ -210,15 +210,23 @@ function maxPossibleGroupQuantity(
 const exact = (value: number) => Number(value.toFixed(6))
 const FOOT_TOP = PROFILE.at(-1)!.z
 
-/** Whether any slot gets a magnet pocket: magnets on, and at least one group whose footprint takes one. */
-export function holderHasMagnets(config: HolderConfig): boolean {
-  return config.magnets.enabled && config.groups.some((group) => holderSlotMagnetCenters(group, config).length > 0)
+type PlacedGroups = Pick<HolderGroup, 'shape' | 'width' | 'length'>[]
+
+/** The groups the plan gives at least one slot; a group it leaves out entirely cuts nothing. */
+const placedGroups = (config: HolderConfig): PlacedGroups => holderPlan(config).modules.flatMap((module) => module.config.groups)
+
+/**
+ * Whether any slot gets a magnet pocket: magnets on, and at least one placed group whose footprint takes one. A module
+ * passes its own groups, which are exactly what its layout placed, rather than planning again within its own size.
+ */
+export function holderHasMagnets(config: HolderConfig, placed: PlacedGroups = placedGroups(config)): boolean {
+  return config.magnets.enabled && placed.some((group) => holderSlotMagnetCenters(group, config).length > 0)
 }
 
 /** How far below the slot floor something is cut: the magnet pockets or labels engraved in the slots. */
-function underSlotCut(config: HolderConfig) {
+function underSlotCut(config: HolderConfig, placed?: PlacedGroups) {
   return Math.max(
-    holderHasMagnets(config) ? config.magnets.thickness + config.magnets.depthClearance : 0,
+    holderHasMagnets(config, placed) ? config.magnets.thickness + config.magnets.depthClearance : 0,
     config.engraving.enabled && config.engraving.placement === 'slots' ? ENGRAVING_DEPTH : 0,
   )
 }
@@ -241,8 +249,8 @@ export function maxHolderMagnetThickness(config: HolderConfig): number {
 }
 
 /** The lowest holder that keeps a floor above the Gridfinity foot under every cut. */
-export function minHolderHeight(config: HolderConfig): number {
-  return exact(FOOT_TOP + MIN_SLOT_FLOOR_THICKNESS + Math.max(config.slotDepth + underSlotCut(config), deckCut(config)))
+export function minHolderHeight(config: HolderConfig, placed?: PlacedGroups): number {
+  return exact(FOOT_TOP + MIN_SLOT_FLOOR_THICKNESS + Math.max(config.slotDepth + underSlotCut(config, placed), deckCut(config)))
 }
 
 export type HolderSlotStyle = 'recessed' | 'micro-lip' | 'flat'
@@ -780,7 +788,8 @@ function buildSingleHolder(wasm: ManifoldToplevel, { config, layout }: HolderMod
   return withOwner((own) => {
     if (config.maxColumns < 1 || config.maxRows < 1) throw new Error('A holder needs at least one allowed row and column')
     if (config.slotDepth < 0) throw new Error('Slot depth cannot be negative')
-    if (config.height + 1e-9 < minHolderHeight(config)) throw new Error('Slots leave too little material above the Gridfinity foot')
+    if (config.height + 1e-9 < minHolderHeight(config, config.groups))
+      throw new Error('Slots leave too little material above the Gridfinity foot')
 
     if (layout.slotCenters.length === 0) throw new Error('Miniatures do not fit within the maximum Gridfinity rows and columns')
     const segmentsFor = partSegments(Math.max(layout.width, layout.length), config.segments)

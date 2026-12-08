@@ -93,6 +93,23 @@ describe('share links', () => {
     expect(opened(defaultWorkspace(), 'base', recipient)?.workspace.shared.magnetCounts).toEqual({ 'round:60x60': 6 })
   })
 
+  it("keeps a recipient's holder slot depth when a link for another part leaves out the override that made room for it", () => {
+    const recipient = defaultWorkspace()
+    recipient.shared.magnetCounts = { [footprintKey('round', 32, 32)]: 0 }
+    recipient.holder = { ...recipient.holder, slotDepth: 36.4, height: 42 }
+
+    const result = opened(defaultWorkspace(), 'paintingTray', recipient)
+    expect(result?.workspace.shared.magnetCounts).toEqual(recipient.shared.magnetCounts)
+    expect(result?.workspace.holder).toMatchObject({ slotDepth: 36.4, height: 42 })
+  })
+
+  it.each([1e9, -5, 1.5, 7])('ignores a link with a count override of %s that no picker offers', (count) => {
+    const setup = workspaceSetup(defaultWorkspace(), 'holder')
+    const shared = { ...setup.shared!, magnetCounts: { [footprintKey('round', 32, 32)]: count } }
+
+    expect(applyWorkspaceSetup(defaultWorkspace(), readShareHash(hashFor({ v: 1, ...setup, shared })))).toBeUndefined()
+  })
+
   it('keeps a small token image', () => {
     const sender = defaultWorkspace()
     sender.token.image = image((i) => (i % 256 < 128 ? 0 : 255))

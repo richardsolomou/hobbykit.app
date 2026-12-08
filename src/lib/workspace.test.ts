@@ -659,6 +659,13 @@ describe('workspace state', () => {
     expect(loadWorkspace(storage)).toEqual(saved)
   })
 
+  it('ignores browser storage with a count override no picker offers', () => {
+    const storage = memoryStorage()
+    const workspace = defaultWorkspace()
+    saveWorkspace(storage, { ...workspace, shared: { ...workspace.shared, magnetCounts: { [footprintKey('round', 32, 32)]: 1e9 } } })
+    expect(loadWorkspace(storage)).toEqual(defaultWorkspace())
+  })
+
   it('ignores invalid browser storage', () => {
     const storage = memoryStorage()
     storage.setItem('mini-bases.workspace', '{"version":1,"workspace":{"shared":{"labelsEnabled":false}}}')
@@ -815,6 +822,16 @@ describe('low-profile holders', () => {
     expect(withSharedMagnets(deep, { thickness: limits.thickness + 0.1 }).holder.slotDepth).toBeLessThan(34.7)
   })
 
+  it('offers the thickest magnets a 42mm holder has room for, through float noise in the limit', () => {
+    const deep = withHolder(
+      (holder) => ({ ...holder, slotDepth: 34.2, height: 42 }),
+      withSharedMagnets(defaultWorkspace(), { depthClearance: 0.05 }),
+    )
+    expect(deep.holder).toMatchObject({ slotDepth: 34.2, height: 42 })
+    expect(sharedMagnetLimits(deep.base, deep.holder).thickness).toBe(2.6)
+    expect(withSharedMagnets(deep, { thickness: 2.6 }).holder).toMatchObject({ slotDepth: 34.2, height: 42 })
+  })
+
   it.each([
     { style: 'flat' as const, height: 7.25 },
     { style: 'micro-lip' as const, height: 8.05 },
@@ -839,14 +856,25 @@ describe('low-profile holders', () => {
     expect(holderSlotStyle(shrunk.holder)).toBe(style)
   })
 
-  it('keeps a flat holder at its style height when labels are turned off and the shared settings reset', () => {
+  it('keeps a micro-lip holder with no magnets at its style height as labels under its slots go and come back', () => {
+    const plain = withHolder((holder) => withHolderSlotStyle({ ...holder, magnets: { ...holder.magnets, enabled: false } }, 'micro-lip'))
+    expect(plain.holder).toMatchObject({ slotDepth: 0.8, height: 6.35 })
+    const labels = (workspace: WorkspaceState, labelsEnabled: boolean) =>
+      synchronizeWorkspace({ ...workspace, shared: { ...workspace.shared, labelsEnabled } })
+
+    const unlabelled = labels(plain, false)
+    expect(unlabelled.holder).toMatchObject({ slotDepth: 0.8, height: 5.95 })
+    expect(holderSlotStyle(unlabelled.holder)).toBe('micro-lip')
+    expect(labels(unlabelled, true).holder).toMatchObject({ slotDepth: 0.8, height: 6.35 })
+  })
+
+  it('returns a flat holder to its style height when the shared settings reset', () => {
     const grown = withSharedMagnets(
       withHolder((holder) => withHolderSlotStyle(holder, 'flat')),
       { thickness: 3 },
     )
-    const unlabelled = synchronizeWorkspace({ ...grown, shared: { ...grown.shared, labelsEnabled: false } })
-    expect(unlabelled.holder).toMatchObject({ slotDepth: 0, height: 8.25 })
-    expect(resetShared(unlabelled).holder).toMatchObject({ slotDepth: 0, height: 7.25 })
+    expect(grown.holder).toMatchObject({ slotDepth: 0, height: 8.25 })
+    expect(resetShared(grown).holder).toMatchObject({ slotDepth: 0, height: 7.25 })
   })
 
   it('leaves a holder height set by hand where it is when the shared magnets shrink', () => {

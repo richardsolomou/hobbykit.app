@@ -1241,6 +1241,26 @@ test('raises a low-profile holder for thicker shared magnets and lowers it again
   await expect(tall(page)).toHaveText('7.25')
 })
 
+test('offers no reset that would push thin magnets past what a deep holder leaves room for', async ({ page }) => {
+  await visit(page, 'Holders')
+  const depth = page.getByRole('spinbutton', { name: 'Slot depth in mm' })
+  const height = page.getByRole('spinbutton', { name: 'Holder height in mm' })
+  const thickness = page.getByLabel('Magnet thickness in mm')
+  await thickness.fill('1')
+  await thickness.press('Enter')
+  await depth.fill('35.7')
+  await depth.press('Enter')
+  await height.fill('42')
+  await height.press('Enter')
+  await expect(tall(page)).toHaveText('42')
+  await expect(thickness).toHaveAttribute('max', '1')
+
+  // The default 2mm would cost the slots depth, so the thickness reads as changed but offers no reset past its limit.
+  await expect(page.getByText('Magnet thickness', { exact: true })).toHaveClass(/text-modified/)
+  await expect(page.getByRole('button', { name: /^Reset Magnet thickness/ })).toHaveCount(0)
+  await expect(depth).toHaveValue('35.7')
+})
+
 test('moves to a second column when the row constraint requires it', async ({ page }) => {
   await visit(page, 'Holders')
   const before = await triangles(page)

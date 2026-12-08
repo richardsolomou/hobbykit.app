@@ -128,6 +128,13 @@ export function Dimension({
   const format = (next: number) => (Number.isInteger(step) ? String(Math.round(next)) : next.toFixed(step < 0.1 ? 2 : 1))
   const formatted = format(value)
   const modified = defaultValue !== undefined && value !== defaultValue
+  /**
+   * A reset never sends what the input itself would refuse: a default past a limit set elsewhere, such as magnets thicker
+   * than a holder's slots leave room for, would otherwise be applied and quietly take from the setting that set the limit.
+   * A value that follows the size is the exception, because its reset is what lets it follow again and the size fits it.
+   */
+  const resetValue = defaultValue === undefined || automatic !== undefined ? defaultValue : clamp(defaultValue, min, max)
+  const resettable = modified && resetValue !== undefined && Math.abs(value - resetValue) > 1e-6
   const hidden = useHidden(advanced, modified)
   const report = useSettingChanged(label, advanced)
   /** The value when the input took focus, so typing reports once, when it is left. */
@@ -199,15 +206,17 @@ export function Dimension({
         </FieldLabel>
         {!compact && modified && (
           <ResetSlot>
-            <ResetButton
-              label={label}
-              value={`${format(defaultValue)}${unit ? ` ${unit}` : ''}`}
-              onReset={() => {
-                setText(undefined)
-                onChange(defaultValue)
-                report({ method: 'reset', value: defaultValue, defaultValue })
-              }}
-            />
+            {resettable && (
+              <ResetButton
+                label={label}
+                value={`${format(resetValue)}${unit ? ` ${unit}` : ''}`}
+                onReset={() => {
+                  setText(undefined)
+                  onChange(resetValue)
+                  report({ method: 'reset', value: resetValue, defaultValue })
+                }}
+              />
+            )}
           </ResetSlot>
         )}
         <InputGroup className={compact ? 'w-full min-w-0' : 'w-28 shrink-0'}>
