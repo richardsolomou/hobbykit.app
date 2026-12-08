@@ -384,3 +384,25 @@ export const LABEL_PLACEMENT_PICTURES: Record<'slots' | 'module', ReactNode> = {
     </Picture>
   ),
 }
+
+/** Each slot style in section: the holder's body and a base standing in it, as deep as the style sinks it. */
+export const SLOT_STYLE_PICTURES: Record<'recessed' | 'micro-lip' | 'flat', ReactNode> = {
+  recessed: (
+    <Picture>
+      <path d="M3 9H11V15H29V9H37V25H3Z" {...body} />
+      <rect x={12} y={11} width={16} height={4} {...accent} />
+    </Picture>
+  ),
+  'micro-lip': (
+    <Picture>
+      <path d="M3 14H11V16H29V14H37V25H3Z" {...body} />
+      <rect x={12} y={12} width={16} height={4} {...accent} />
+    </Picture>
+  ),
+  flat: (
+    <Picture>
+      <path d="M3 17H10.5V18H11.5V17H28.5V18H29.5V17H37V25H3Z" {...body} />
+      <rect x={12} y={13} width={16} height={4} {...accent} />
+    </Picture>
+  ),
+}

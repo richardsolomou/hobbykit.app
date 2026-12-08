@@ -1,5 +1,6 @@
 import { deflateSync, strToU8 } from 'fflate'
 import { describe, expect, it } from 'vitest'
+import { withHolderSlotStyle } from '../core/geometry/holder'
 import { footprintKey } from '../core/geometry/presets'
 import type { TokenImage } from '../core/geometry/types'
 import { MAX_SHARE_URL_LENGTH, readShareHash, shareLink } from './shareLink'
@@ -43,6 +44,16 @@ describe('share links', () => {
     sender.base = { ...sender.base, width: 50, length: 50, height: 5, pinned: ['height'] }
 
     expect(opened(sender, 'base')).toMatchObject({ part: 'base', workspace: { base: { width: 50, height: 5 } } })
+  })
+
+  it.each([
+    { style: 'flat' as const, slotDepth: 0, height: 7.25 },
+    { style: 'micro-lip' as const, slotDepth: 0.8, height: 8.05 },
+  ])('carries a $style holder exactly', ({ style, slotDepth, height }) => {
+    const sender = defaultWorkspace()
+    sender.holder = withHolderSlotStyle(sender.holder, style)
+
+    expect(opened(sender, 'holder')?.workspace.holder).toMatchObject({ slotDepth, height })
   })
 
   it('carries the shared settings a generator depends on', () => {

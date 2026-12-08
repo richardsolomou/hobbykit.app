@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { holderSlotMagnetCenters } from '../core/geometry/holder'
+import { holderSlotMagnetCenters, minHolderHeight, withHolderSlotStyle } from '../core/geometry/holder'
+import type { HolderConfig } from '../core/geometry/types'
 import { footprintKey, pinned, resized, sizeDefaults } from '../core/geometry/presets'
 import {
   defaultWorkspace,
@@ -741,5 +742,92 @@ describe('resetting settings', () => {
       stem: customizedWorkspace().stem,
       token: customizedWorkspace().token,
     })
+  })
+})
+
+describe('low-profile holders', () => {
+  /** A workspace whose holder has been changed the way the panel changes it. */
+  function withHolder(change: (holder: HolderConfig) => HolderConfig, workspace = defaultWorkspace()): WorkspaceState {
+    return synchronizeWorkspace({ ...workspace, holder: change(workspace.holder) })
+  }
+  const withSharedMagnets = (workspace: WorkspaceState, magnets: Partial<WorkspaceState['shared']['magnets']>) =>
+    synchronizeWorkspace({ ...workspace, shared: { ...workspace.shared, magnets: { ...workspace.shared.magnets, ...magnets } } })
+
+  it('raises a low-profile holder as the shared magnets grow, keeping it flat', () => {
+    const flat = withHolder((holder) => withHolderSlotStyle(holder, 'flat'))
+    expect(flat.holder).toMatchObject({ slotDepth: 0, height: 7.25 })
+
+    expect(withSharedMagnets(flat, { thickness: 3 }).holder).toMatchObject({ slotDepth: 0, height: 8.25 })
+    expect(withSharedMagnets(flat, { thickness: 3, depthClearance: 0.3 }).holder).toMatchObject({ slotDepth: 0, height: 8.45 })
+  })
+
+  it('leaves a holder that already has room for thicker magnets alone', () => {
+    expect(withSharedMagnets(defaultWorkspace(), { thickness: 3 }).holder).toMatchObject({ slotDepth: 3, height: 14 })
+  })
+
+  it('raises a deep holder only as far as 42mm', () => {
+    const deep = withHolder((holder) => ({ ...holder, slotDepth: 34, height: 41.25 }))
+    expect(deep.holder).toMatchObject({ slotDepth: 34, height: 41.25 })
+
+    const thicker = withSharedMagnets(deep, { thickness: 2.5 })
+    expect(thicker.holder).toMatchObject({ slotDepth: 34, height: 41.75 })
+    const tooThick = withSharedMagnets(deep, { thickness: 3 })
+    expect(tooThick.holder).toMatchObject({ slotDepth: 33.7, height: 42 })
+    expect(minHolderHeight(tooThick.holder)).toBeLessThanOrEqual(42)
+  })
+
+  it('makes a deep recess shallower when magnets come back at 42mm', () => {
+    const deep = withHolder((holder) => ({ ...holder, magnets: { ...holder.magnets, enabled: false }, slotDepth: 36, height: 42 }))
+    expect(deep.holder).toMatchObject({ slotDepth: 36, height: 42 })
+
+    const magnetised = withHolder((holder) => ({ ...holder, magnets: { ...holder.magnets, enabled: true } }), deep)
+    expect(magnetised.holder).toMatchObject({ slotDepth: 34.7, height: 42 })
+  })
+
+  it('never lets a holder grow past 42mm', () => {
+    expect(withHolder((holder) => ({ ...holder, height: 49 })).holder.height).toBe(42)
+  })
+
+  it('raises the holder for labels engraved under its slots', () => {
+    const workspace = defaultWorkspace()
+    const unlabelled = withHolder(
+      (holder) => ({ ...holder, magnets: { ...holder.magnets, enabled: false }, slotDepth: 0.8, height: 5.95 }),
+      { ...workspace, shared: { ...workspace.shared, labelsEnabled: false } },
+    )
+    expect(unlabelled.holder).toMatchObject({ slotDepth: 0.8, height: 5.95 })
+
+    expect(synchronizeWorkspace({ ...unlabelled, shared: { ...unlabelled.shared, labelsEnabled: true } }).holder).toMatchObject({
+      slotDepth: 0.8,
+      height: 6.35,
+    })
+  })
+
+  it('moves a plain holder between flat and recessed slots by depth alone', () => {
+    const plain = (holder: HolderConfig): HolderConfig => ({ ...holder, magnets: { ...holder.magnets, enabled: false } })
+    const unlabelled = (workspace: WorkspaceState) =>
+      synchronizeWorkspace({ ...workspace, shared: { ...workspace.shared, labelsEnabled: false } })
+    const flat = unlabelled(withHolder((holder) => ({ ...plain(holder), slotDepth: 0, height: 5.55 })))
+    expect(flat.holder).toMatchObject({ slotDepth: 0, height: 5.55 })
+
+    const recessed = withHolder((holder) => ({ ...holder, slotDepth: 2 }), flat)
+    expect(recessed.holder).toMatchObject({ slotDepth: 2, height: 7.15 })
+
+    const reset = withHolder((holder) => ({ ...holder, slotDepth: defaultWorkspace().holder.slotDepth }), recessed)
+    expect(reset.holder).toMatchObject({ slotDepth: 3, height: 8.15 })
+
+    const flatAgain = withHolder((holder) => ({ ...holder, slotDepth: 0 }), reset)
+    expect(flatAgain.holder).toMatchObject({ slotDepth: 0, height: 8.15 })
+  })
+
+  it.each([
+    { style: 'flat' as const, slotDepth: 0, height: 7.25 },
+    { style: 'micro-lip' as const, slotDepth: 0.8, height: 8.05 },
+  ])('saves and reloads a $style holder exactly', ({ style, slotDepth, height }) => {
+    const storage = memoryStorage()
+    saveWorkspace(
+      storage,
+      withHolder((holder) => withHolderSlotStyle(holder, style)),
+    )
+    expect(loadWorkspace(storage).holder).toMatchObject({ slotDepth, height })
   })
 })

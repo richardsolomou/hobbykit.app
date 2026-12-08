@@ -268,7 +268,9 @@ const widestOption = 'w-auto min-w-(--anchor-width)'
 
 const GRID_COLUMNS = { 3: 'grid-cols-3 gap-1.5', 4: 'grid-cols-4 gap-1.5', 5: 'grid-cols-5 gap-1' }
 
-interface PictureChoiceProps<T extends string | number> extends Omit<ChoiceProps<T>, 'options'> {
+interface PictureChoiceProps<T extends string | number> extends Omit<ChoiceProps<T>, 'options' | 'value'> {
+  /** Undefined when no option matches, so none shows as picked and any of them can be. */
+  value: T | undefined
   options: readonly { value: T; label: string; picture: ReactNode }[]
   /** Tiles per row; small pictures read at four or five, detailed ones need three. */
   columns?: 3 | 4 | 5
@@ -314,7 +316,7 @@ export function PictureChoice<T extends string | number>({
       </div>
       <RadioGroup
         aria-labelledby={id}
-        value={String(value)}
+        value={value === undefined ? null : String(value)}
         onValueChange={(next) => {
           const picked = options.find((option) => String(option.value) === String(next))
           if (!picked) return

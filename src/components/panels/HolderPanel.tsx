@@ -1,30 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
-import { LABEL_PLACEMENT_PICTURES, MAGNET_LAYOUT_PICTURES } from '@/components/pictures'
+import { LABEL_PLACEMENT_PICTURES, MAGNET_LAYOUT_PICTURES, SLOT_STYLE_PICTURES } from '@/components/pictures'
 import { Dimension, PictureChoice, Section, ToggleSetting } from '@/components/controls'
 import { MiniatureGroupsEditor } from '@/components/MiniatureGroupsEditor'
 import { FieldDescription } from '@/components/ui/field'
 import { supportsFivePocketCross } from '@/core/geometry/base'
 import {
   defaultHolderConfig,
+  HOLDER_SLOT_STYLES,
   holderGroupLabel,
+  holderSlotStyle,
   holderSpareCapacity,
+  MAX_HOLDER_HEIGHT,
   maxHolderSlotDepth,
   MIN_EDGE_SPACING,
   minHolderHeight,
+  withHolderSlotStyle,
   type holderLayout,
   type holderPlan,
 } from '@/core/geometry/holder'
 import { trimNumber } from '@/core/geometry/outline'
 import type { HolderConfig, HolderGroup } from '@/core/geometry/types'
-import {
-  fitSlotDepth,
-  MAGNET_LAYOUTS,
-  MagnetClearanceField,
-  MagnetSizeFields,
-  Panel,
-  type ResetAction,
-  type SharedMagnetChanges,
-} from './shared'
+import { MAGNET_LAYOUTS, MagnetClearanceField, MagnetSizeFields, Panel, type ResetAction, type SharedMagnetChanges } from './shared'
 
 const HOLDER_DEFAULTS = defaultHolderConfig()
 const SPARE_ROOM_SETTLE_MS = 200
@@ -33,6 +29,7 @@ const ENGRAVING_PLACEMENTS = [
   { value: 'slots' as const, label: 'In slots', picture: LABEL_PLACEMENT_PICTURES.slots },
   { value: 'module' as const, label: 'On module', picture: LABEL_PLACEMENT_PICTURES.module },
 ]
+const SLOT_STYLES = HOLDER_SLOT_STYLES.map((style) => ({ ...style, picture: SLOT_STYLE_PICTURES[style.value] }))
 
 function fittedCounts(modules: { config: { groups: HolderGroup[] } }[]) {
   const fitted = new Map<string, number>()
@@ -65,7 +62,8 @@ export function HolderPanel({
   setSharedLabels,
   resets,
 }: Props) {
-  const maxSlotDepth = Math.max(1, Math.floor(maxHolderSlotDepth(holder) / 0.5) * 0.5)
+  // The holder grows to fit a deeper slot, so depth is limited only by the tallest holder.
+  const maxSlotDepth = maxHolderSlotDepth({ ...holder, height: MAX_HOLDER_HEIGHT })
   const requestedModels = holder.groups.reduce((total, group) => total + group.quantity, 0)
   const fittedByGroup = useMemo(() => fittedCounts(plan.modules), [plan])
   const [spareRoom, setSpareRoom] = useState<{ holder: HolderConfig; byGroup: Map<string, number> }>()
@@ -182,20 +180,33 @@ export function HolderPanel({
           label="Holder height"
           value={holder.height}
           min={minHolderHeight(holder)}
-          max={42}
-          step={7}
+          max={MAX_HOLDER_HEIGHT}
+          step={0.05}
           defaultValue={HOLDER_DEFAULTS.height}
           onChange={(height) => setHolder({ ...holder, height })}
         />
       </Section>
 
-      <Section title="Slots" aside={<span className="readout text-xs text-muted-foreground">{trimNumber(holder.slotDepth)}mm deep</span>}>
+      <Section
+        title="Slots"
+        aside={
+          <span className="readout text-xs text-muted-foreground">
+            {holder.slotDepth === 0 ? 'flat' : `${trimNumber(holder.slotDepth)}mm deep`}
+          </span>
+        }
+      >
+        <PictureChoice
+          label="Slot style"
+          value={holderSlotStyle(holder)}
+          options={SLOT_STYLES}
+          onChange={(style) => setHolder(withHolderSlotStyle(holder, style))}
+        />
         <Dimension
           label="Slot depth"
           value={holder.slotDepth}
-          min={1}
+          min={0}
           max={maxSlotDepth}
-          step={0.5}
+          step={0.1}
           defaultValue={HOLDER_DEFAULTS.slotDepth}
           onChange={(slotDepth) => setHolder({ ...holder, slotDepth })}
         />
@@ -223,7 +234,7 @@ export function HolderPanel({
             defaultValue={HOLDER_DEFAULTS.engraving.placement}
             options={ENGRAVING_PLACEMENTS}
             columns={4}
-            onChange={(placement) => setHolder(fitSlotDepth({ ...holder, engraving: { ...holder.engraving, placement } }))}
+            onChange={(placement) => setHolder({ ...holder, engraving: { ...holder.engraving, placement } })}
           />
         )}
       </Section>
@@ -240,7 +251,7 @@ export function HolderPanel({
           label="Slot magnets"
           checked={holder.magnets.enabled}
           defaultChecked={HOLDER_DEFAULTS.magnets.enabled}
-          onChange={(enabled) => setHolder(fitSlotDepth({ ...holder, magnets: { ...holder.magnets, enabled } }))}
+          onChange={(enabled) => setHolder({ ...holder, magnets: { ...holder.magnets, enabled } })}
         />
         {holder.magnets.enabled && (
           <>

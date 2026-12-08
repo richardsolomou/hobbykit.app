@@ -1,4 +1,4 @@
-import { defaultHolderConfig } from '../core/geometry/holder'
+import { defaultHolderConfig, MAX_HOLDER_HEIGHT, maxHolderSlotDepth, minHolderHeight } from '../core/geometry/holder'
 import {
   defaultPaintingTrayConfig,
   minimumPaintingTrayEdgeMargin,
@@ -148,14 +148,14 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
       },
       pinned: legacyPattern && !fiveCross && !pins.includes('ribs') ? [...pins, 'ribs'] : pins,
     }),
-    holder: {
+    holder: fittedHolder({
       ...state.holder,
       baseWallThickness: shared.wallThickness,
       magnetBossWall: shared.magnetBossWall,
       magnetCounts: shared.magnetCounts,
       engraving: { ...state.holder.engraving, enabled: shared.labelsEnabled },
       magnets: { ...state.holder.magnets, ...shared.magnets },
-    },
+    }),
     paintingTray: {
       ...state.paintingTray,
       height: atLeast(state.paintingTray.height, minimumPaintingTrayHeight({ magnets: shared.magnets })),
@@ -164,6 +164,19 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
       magnets: { ...state.paintingTray.magnets, ...shared.magnets, enabled: true },
     },
   }
+}
+
+/**
+ * A holder tall enough for everything cut into it, and no taller than the panel allows. Height gives way first, so the
+ * slot depth someone chose survives; only a holder already at its tallest gets shallower slots.
+ */
+function fittedHolder(holder: HolderConfig): HolderConfig {
+  const capped = { ...holder, height: Math.min(holder.height, MAX_HOLDER_HEIGHT) }
+  if (capped.height + 1e-9 >= minHolderHeight(capped)) return capped
+  const raised = { ...capped, height: Math.min(MAX_HOLDER_HEIGHT, minHolderHeight(capped)) }
+  if (raised.height + 1e-9 >= minHolderHeight(raised)) return raised
+  const slotDepth = Math.max(0, Math.floor((maxHolderSlotDepth(raised) + 1e-6) * 10) / 10)
+  return { ...raised, slotDepth }
 }
 
 /** Every counter setting kept within what its controls allow, the drums widened and enlarged to take the shared magnets. */
