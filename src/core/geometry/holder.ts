@@ -240,20 +240,22 @@ export function minHolderHeight(config: HolderConfig): number {
 
 export type HolderSlotStyle = 'recessed' | 'micro-lip' | 'flat'
 
-export const HOLDER_SLOT_STYLES: readonly { value: HolderSlotStyle; label: string }[] = [
-  { value: 'recessed', label: 'Recessed' },
-  { value: 'micro-lip', label: 'Micro-lip' },
-  { value: 'flat', label: 'Flat' },
-]
+/** Each slot style's depth, and the height it asks for before the holder's own minimum raises it. */
+const SLOT_STYLE_PRESETS: Record<HolderSlotStyle, { label: string; depth: number; height: number }> = {
+  recessed: { label: 'Recessed', depth: 3, height: 14 },
+  'micro-lip': { label: 'Micro-lip', depth: 0.8, height: 0 },
+  flat: { label: 'Flat', depth: 0, height: 0 },
+}
 
-const RECESSED_HEIGHT = 14
-const STYLE_DEPTHS: Record<HolderSlotStyle, number> = { recessed: 3, 'micro-lip': 0.8, flat: 0 }
+export const HOLDER_SLOT_STYLES = Object.entries(SLOT_STYLE_PRESETS).map(([value, { label }]) => ({
+  value: value as HolderSlotStyle,
+  label,
+}))
 
-/** A slot style is a slot depth at the lowest height it fits, or at the usual 14mm for a full recess. */
+/** A slot style is its preset depth at its preset height, or at the lowest height that depth fits if that is taller. */
 export function withHolderSlotStyle(config: HolderConfig, style: HolderSlotStyle): HolderConfig {
-  const slotDepth = STYLE_DEPTHS[style]
-  const lowest = minHolderHeight({ ...config, slotDepth })
-  return { ...config, slotDepth, height: style === 'recessed' ? Math.max(RECESSED_HEIGHT, lowest) : lowest }
+  const { depth: slotDepth, height } = SLOT_STYLE_PRESETS[style]
+  return { ...config, slotDepth, height: Math.max(height, minHolderHeight({ ...config, slotDepth })) }
 }
 
 /** The style whose depth and height the holder has exactly, or none for dimensions set by hand. */
@@ -745,8 +747,8 @@ export function defaultHolderConfig(): HolderConfig {
     spacing: 0.5,
     edgeSpacing: 0.25,
     slotClearance: 0.5,
-    slotDepth: 3,
-    height: 14,
+    slotDepth: SLOT_STYLE_PRESETS.recessed.depth,
+    height: SLOT_STYLE_PRESETS.recessed.height,
     ...DEFAULT_MAGNET_SETTINGS,
     magnets: { ...DEFAULT_MAGNET_SETTINGS.magnets },
     magnetCounts: { ...DEFAULT_MAGNET_SETTINGS.magnetCounts },
@@ -813,10 +815,7 @@ function buildSingleHolder(wasm: ManifoldToplevel, { config, layout }: HolderMod
     const cutters: Manifold[] = []
     if (flat) {
       // A flat holder marks each slot with a groove just inside its outline instead of a recess.
-      const rings = slotOutlines.flatMap((outline) => {
-        const inside = own(outline.offset(-RING_WIDTH))
-        return inside.isEmpty() ? [outline] : [own(outline.subtract(inside))]
-      })
+      const rings = slotOutlines.map((outline) => own(outline.subtract(own(outline.offset(-RING_WIDTH)))))
       const ringCut = own(own(CrossSection.union(rings)).extrude(ENGRAVING_DEPTH + 0.01))
       cutters.push(own(ringCut.translate([0, 0, config.height - ENGRAVING_DEPTH])))
     } else {

@@ -64,6 +64,40 @@ async function rebuilt(page: Page, previous: number) {
   await settled(page)
 }
 
+/** The solid PLA weight the title block reads off the mesh on screen. */
+async function filamentGrams(page: Page): Promise<number> {
+  const text = await footer(page)
+    .getByText(/ g solid PLA$/)
+    .textContent()
+  return Number(text?.match(/[\d.]+/)?.[0])
+}
+
+/** Downloads the part's STL, or every STL in its archive, and returns the tallest z extent of the exported triangles. */
+async function downloadedHeight(page: Page): Promise<number> {
+  const pending = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download STL' }).click()
+  const saved = await pending
+  const path = await saved.path()
+  if (!path) throw new Error('download has no local path')
+  const bytes = await readFile(path)
+  const stls = saved.suggestedFilename().endsWith('.zip') ? Object.values(unzipSync(bytes)).map((file) => Buffer.from(file)) : [bytes]
+  return Math.max(
+    ...stls.map((stl) => {
+      let [min, max] = [Infinity, -Infinity]
+      const count = stl.readUInt32LE(80)
+      // Each triangle is a normal and three vertices of three floats, then two attribute bytes.
+      for (let triangle = 0; triangle < count; triangle++) {
+        for (let vertex = 0; vertex < 3; vertex++) {
+          const z = stl.readFloatLE(84 + triangle * 50 + 12 + vertex * 12 + 8)
+          min = Math.min(min, z)
+          max = Math.max(max, z)
+        }
+      }
+      return max - min
+    }),
+  )
+}
+
 /** Opens another generator and waits for its own part to replace the previous one. */
 async function visit(page: Page, name: string) {
   const before = await triangles(page)
@@ -1144,21 +1178,26 @@ test('lowers a holder to a micro-lip or flat slots, and back from custom dimensi
   await expect(height).toHaveValue('14.00')
   await expect(depth).toHaveValue('3.0')
 
-  // A micro-lip has the recess's triangles at a lower height, so the height leader shows the rebuild.
+  // A micro-lip can keep the recess's triangle count, so the weight of the mesh on screen shows the rebuild.
+  const recessed = await filamentGrams(page)
   await pickChoice(page, 'Slot style', 'Micro-lip')
-  await expect(tall(page)).toHaveText('8.05')
+  await expect.poll(() => filamentGrams(page), { timeout: 15_000 }).toBeLessThan(recessed)
   await settled(page)
   await expect(picked(page, 'Slot style', 'Micro-lip')).toBeChecked()
   await expect(height).toHaveValue('8.05')
   await expect(depth).toHaveValue('0.8')
+  await expect(tall(page)).toHaveText('8.05')
+  expect(await downloadedHeight(page)).toBeCloseTo(8.05, 3)
 
-  const before = await triangles(page)
+  const microLip = await filamentGrams(page)
   await pickChoice(page, 'Slot style', 'Flat')
-  await rebuilt(page, before)
+  await expect.poll(() => filamentGrams(page), { timeout: 15_000 }).not.toBe(microLip)
+  await settled(page)
   await expect(picked(page, 'Slot style', 'Flat')).toBeChecked()
   await expect(height).toHaveValue('7.25')
   await expect(depth).toHaveValue('0.0')
   await expect(page.getByText('flat', { exact: true })).toBeVisible()
+  expect(await downloadedHeight(page)).toBeCloseTo(7.25, 3)
 
   await height.fill('14')
   await height.press('Enter')

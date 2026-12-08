@@ -1,4 +1,10 @@
-import { defaultHolderConfig, MAX_HOLDER_HEIGHT, maxHolderSlotDepth, minHolderHeight } from '../core/geometry/holder'
+import {
+  defaultHolderConfig,
+  MAX_HOLDER_HEIGHT,
+  maxHolderMagnetThickness,
+  maxHolderSlotDepth,
+  minHolderHeight,
+} from '../core/geometry/holder'
 import {
   defaultPaintingTrayConfig,
   minimumPaintingTrayEdgeMargin,
@@ -171,12 +177,26 @@ export function synchronizeWorkspace(state: WorkspaceState): WorkspaceState {
  * slot depth someone chose survives; only a holder already at its tallest gets shallower slots.
  */
 function fittedHolder(holder: HolderConfig): HolderConfig {
-  const capped = { ...holder, height: Math.min(holder.height, MAX_HOLDER_HEIGHT) }
-  if (capped.height + 1e-9 >= minHolderHeight(capped)) return capped
-  const raised = { ...capped, height: Math.min(MAX_HOLDER_HEIGHT, minHolderHeight(capped)) }
-  if (raised.height + 1e-9 >= minHolderHeight(raised)) return raised
-  const slotDepth = Math.max(0, Math.floor((maxHolderSlotDepth(raised) + 1e-6) * 10) / 10)
-  return { ...raised, slotDepth }
+  const minHeight = minHolderHeight(holder)
+  const fitted = { ...holder, height: Math.min(MAX_HOLDER_HEIGHT, Math.max(holder.height, minHeight)) }
+  if (minHeight <= MAX_HOLDER_HEIGHT + 1e-9) return fitted
+  return { ...fitted, slotDepth: Math.max(0, Math.floor((maxHolderSlotDepth(fitted) + 1e-6) * 10) / 10) }
+}
+
+/**
+ * The thickest shared magnets, and the most depth clearance behind them, that the base and the holder both take. A holder
+ * grows to 42mm and gives up slot depth there to fit its magnets, so only a holder at 42mm with no recess limits them:
+ * a deep recess chosen while magnets were off must not shrink the magnets every other generator uses.
+ */
+export function sharedMagnetLimits(base: BaseConfig, holder: HolderConfig): { thickness: number; depthClearance: number } {
+  const baseThickness = Math.max(0.5, base.height - base.floorThickness) - base.magnets.depthClearance
+  const holderThickness = maxHolderMagnetThickness({ ...holder, height: MAX_HOLDER_HEIGHT, slotDepth: 0 })
+  const baseClearance = base.height - base.floorThickness - base.magnets.thickness
+  const holderClearance = holderThickness + holder.magnets.depthClearance - holder.magnets.thickness
+  return {
+    thickness: Math.max(0.5, Math.min(baseThickness, Math.floor(holderThickness * 10) / 10)),
+    depthClearance: Math.max(0, Math.min(0.5, baseClearance, holderClearance)),
+  }
 }
 
 /** Every counter setting kept within what its controls allow, the drums widened and enlarged to take the shared magnets. */

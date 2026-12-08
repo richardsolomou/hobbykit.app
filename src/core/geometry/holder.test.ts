@@ -627,24 +627,24 @@ describe('low-profile holders', () => {
     for (const placement of ['slots', 'module'] as const) {
       const config = lowProfile(shape, label, { slotDepth: 0, engraving: { enabled: true, placement } })
       const recessed = { ...config, slotDepth: defaults.slotDepth, height: minHolderHeight({ ...config, slotDepth: defaults.slotDepth }) }
-      const { mesh, stats } = buildHolder(wasm, config, font)
-      const recessedBuild = buildHolder(wasm, recessed, font)
+      const [{ mesh }] = exportedModules(config)
+      const [{ mesh: recessedMesh }] = exportedModules(recessed)
       const pockets = holderMagnetPocketCount(config)
-      const labelVolume = buildHolder(wasm, withoutLabels(config), font).stats.volume - stats.volume
-      const recessedLabelVolume = buildHolder(wasm, withoutLabels(recessed), font).stats.volume - recessedBuild.stats.volume
+      const labelVolume = (built: HolderConfig) =>
+        buildHolder(wasm, withoutLabels(built), font).stats.volume - buildHolder(wasm, built, font).stats.volume
 
       expect(bodies(mesh)).toBe(1)
       expect(openEdges(mesh)).toBe(0)
       expect(duplicateVertices(mesh)).toBe(0)
-      expect(overhangs(mesh)).toEqual(overhangs(recessedBuild.mesh))
+      expect(overhangs(mesh)).toEqual(overhangs(recessedMesh))
       expect(deepestCut(mesh)).toBeGreaterThanOrEqual(4.75 + 0.4 - 1e-4)
       expect(pockets).toBeGreaterThan(0)
       expect(contoursBelowTop(mesh, config.height - 1)).toBe(pockets)
       // The ring's groove and the island it encloses, round the pockets.
       expect(contoursBelowTop(mesh, config.height - 0.2)).toBeGreaterThanOrEqual(pockets + 2)
       // Labels fit wherever they fit on the recessed holder, and in-slot labels always fit.
-      expect(labelVolume > 0).toBe(recessedLabelVolume > 0)
-      if (placement === 'slots') expect(labelVolume).toBeGreaterThan(0)
+      expect(labelVolume(config) > 0).toBe(labelVolume(recessed) > 0)
+      if (placement === 'slots') expect(labelVolume(config)).toBeGreaterThan(0)
     }
   })
 
@@ -668,8 +668,11 @@ describe('low-profile holders', () => {
 
   it('cuts a 0.8mm micro-lip recess at 8.05mm with 5×2mm magnets', () => {
     const config = { ...defaults, slotDepth: 0.8, height: 8.05 }
-    const { mesh } = buildHolder(wasm, config, font)
+    const [{ mesh }] = exportedModules(config)
+    const [{ mesh: recessed }] = exportedModules(defaults)
     expect(openEdges(mesh)).toBe(0)
+    expect(duplicateVertices(mesh)).toBe(0)
+    expect(overhangs(mesh)).toEqual(overhangs(recessed))
     expect(bounds(mesh).max[2]).toBeCloseTo(8.05, 5)
     expect(slotsCut(mesh, config)).toBe(holderLayout(config).slotCenters.length)
   })

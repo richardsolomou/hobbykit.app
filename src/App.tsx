@@ -26,7 +26,7 @@ import { TourInvite } from '@/components/TourInvite'
 import { runTour, TOUR_DONE, TourContext, touring, useTourProgress, type Drawer } from '@/lib/tour'
 import { TitleBlock } from '@/components/TitleBlock'
 import { Viewer } from '@/components/Viewer'
-import { holderLayout, holderName, holderPlan, MAX_HOLDER_HEIGHT, maxHolderMagnetThickness } from '@/core/geometry/holder'
+import { holderLayout, holderName, holderPlan } from '@/core/geometry/holder'
 import { baseName, footprint, isElongated } from '@/core/geometry/outline'
 import { footprintKey } from '@/core/geometry/presets'
 import { isRelief } from '@/core/geometry/texture'
@@ -67,6 +67,7 @@ import {
   resetGenerator,
   resetShared,
   saveWorkspace,
+  sharedMagnetLimits,
   synchronizeWorkspace,
   type WorkspaceState,
 } from '@/lib/workspace'
@@ -260,13 +261,7 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
   const holderSize = useMemo(() => holderLayout(holder), [holder])
   const paintingSize = useMemo(() => paintingTrayLayout(paintingTray), [paintingTray])
   const rackSize = useMemo(() => paintRackLayout(paintRack), [paintRack])
-  const maxBaseMagnetThickness = Math.max(0.5, config.height - config.floorThickness) - config.magnets.depthClearance
-  // A holder grows to take thicker magnets, so only its tallest height limits them.
-  const maxHolderMagnets = maxHolderMagnetThickness({ ...holder, height: MAX_HOLDER_HEIGHT })
-  const maxSharedMagnetThickness = Math.max(0.5, Math.min(maxBaseMagnetThickness, Math.floor(maxHolderMagnets * 10) / 10))
-  const maxBaseDepthClearance = config.height - config.floorThickness - config.magnets.thickness
-  const maxHolderDepthClearance = maxHolderMagnets + holder.magnets.depthClearance - holder.magnets.thickness
-  const maxSharedDepthClearance = Math.max(0, Math.min(0.5, maxBaseDepthClearance, maxHolderDepthClearance))
+  const { thickness: maxSharedMagnetThickness, depthClearance: maxSharedDepthClearance } = sharedMagnetLimits(config, holder)
   const plan = useMemo(() => holderPlan(holder), [holder])
   const stemDiameter = stemMaximumDiameter(stem)
   const counterSize = counterLayout(counter)

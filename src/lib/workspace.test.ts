@@ -8,6 +8,7 @@ import {
   resetGenerator,
   resetShared,
   saveWorkspace,
+  sharedMagnetLimits,
   synchronizeWorkspace,
   type WorkspaceState,
 } from './workspace'
@@ -782,6 +783,27 @@ describe('low-profile holders', () => {
 
     const magnetised = withHolder((holder) => ({ ...holder, magnets: { ...holder.magnets, enabled: true } }), deep)
     expect(magnetised.holder).toMatchObject({ slotDepth: 34.7, height: 42 })
+  })
+
+  it('keeps the shared magnet limits when a 42mm holder has a deep recess and no magnets', () => {
+    const workspace = defaultWorkspace()
+    const deep = withHolder((holder) => ({ ...holder, magnets: { ...holder.magnets, enabled: false }, slotDepth: 36.4, height: 42 }), {
+      ...workspace,
+      shared: { ...workspace.shared, labelsEnabled: false },
+    })
+    expect(deep.holder).toMatchObject({ slotDepth: 36.4, height: 42 })
+    const limits = sharedMagnetLimits(deep.base, deep.holder)
+    expect(limits).toEqual(sharedMagnetLimits(workspace.base, workspace.holder))
+    expect(limits.thickness).toBeGreaterThanOrEqual(deep.shared.magnets.thickness)
+    expect(limits.depthClearance).toBe(0.5)
+
+    // Magnets at those limits still fit once the holder takes them back, by giving up slot depth at 42mm.
+    const thickest = withSharedMagnets(deep, { thickness: limits.thickness, depthClearance: limits.depthClearance })
+    const magnetised = withHolder((holder) => ({ ...holder, magnets: { ...holder.magnets, enabled: true } }), thickest)
+    expect(magnetised.shared.magnets).toMatchObject({ thickness: limits.thickness, depthClearance: limits.depthClearance })
+    expect(magnetised.holder.height).toBe(42)
+    expect(magnetised.holder.slotDepth).toBeLessThan(36.4)
+    expect(minHolderHeight(magnetised.holder)).toBeLessThanOrEqual(42)
   })
 
   it('never lets a holder grow past 42mm', () => {
