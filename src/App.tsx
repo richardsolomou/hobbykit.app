@@ -155,7 +155,8 @@ export function App({ opening }: { opening: Opening }) {
               : model === 'token'
                 ? token
                 : counter
-  const previewConfig = explodable ? { ...partConfig, exploded } : partConfig
+  // Kept between renders: a new object is a new config to build, and each finished build renders again.
+  const previewConfig = useMemo(() => (explodable ? { ...partConfig, exploded } : partConfig), [explodable, partConfig, exploded])
   const { preview, built, grams, error, refusal, loadFailed, buildMs } = useGenerator(previewConfig)
   const reportBlocked = useEffectEvent((message: string) => posthog.capture('preview_blocked', { message, build_ms: buildMs }))
   useEffect(() => {
