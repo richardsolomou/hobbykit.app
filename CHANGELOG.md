@@ -1,5 +1,11 @@
 # hobbykit
 
+## 0.28.1
+
+### Patch Changes
+
+- f311048: If the model builder cannot load, the preview now says so and asks you to reload, instead of staying empty and marked ready.
+
 ## 0.28.0
 
 ### Minor Changes
