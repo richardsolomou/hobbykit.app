@@ -1793,3 +1793,10 @@ test.describe('explodes the parts that print apart', () => {
     await expect(page.getByRole('button', { name: 'Explode' })).toHaveCount(0)
   })
 })
+
+test('says the model builder failed to load instead of showing an empty preview as ready @ci', async ({ page }) => {
+  await page.route('**/geometry.worker-*.js', (route) => route.fulfill({ status: 404, body: 'gone' }))
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toHaveText('The model builder failed to load. Reload the page to try again.')
+  await expect(footer(page)).toContainText(/blocked/i)
+})

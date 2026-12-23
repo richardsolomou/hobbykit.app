@@ -1,6 +1,7 @@
 import { posthog } from 'posthog-js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PartConfig } from '@/core/geometry/types'
+import { failureError, LOAD_FAILED, Refusal, workerLoadError } from '@/worker/failure'
 import type { MeshData, WorkerReply, WorkerRequest } from '@/worker/protocol'
 
 /**
@@ -19,12 +20,14 @@ export function useGenerator(config: PartConfig) {
   const sent = useRef<PartConfig>(undefined)
   const sentAt = useRef(0)
   const reportedSlow = useRef(new Set<string>())
+  const reportedFailures = useRef(new Set<string>())
+  const warm = useRef(false)
 
   const [preview, setPreview] = useState<MeshData>()
   /** The config the preview was built from, which lags the one on screen until its build lands. */
   const [built, setBuilt] = useState<PartConfig>()
   const [grams, setGrams] = useState<number>()
-  const [error, setError] = useState<string>()
+  const [error, setError] = useState<Error>()
   /** How long the newest reply took to build, in milliseconds. */
   const [buildMs, setBuildMs] = useState<number>()
 
@@ -48,6 +51,19 @@ export function useGenerator(config: PartConfig) {
   useEffect(() => {
     const instance = new Worker(new URL('../worker/geometry.worker.ts', import.meta.url), { type: 'module' })
     worker.current = instance
+    /** Shows a failure and reports it, unless it is a refusal, once per part and message a visit: a broken build fails on every drag step. */
+    const fail = (failure: Error) => {
+      setError(failure)
+      const part = sent.current?.kind ?? 'base'
+      const key = `${part} ${failure.message}`
+      if (failure instanceof Refusal || reportedFailures.current.has(key)) return
+      reportedFailures.current.add(key)
+      posthog.captureException(failure, { build: 'preview', part })
+    }
+    instance.onerror = (event) => {
+      event.preventDefault()
+      fail(workerLoadError(event))
+    }
     instance.onmessage = (event: MessageEvent<WorkerReply>) => {
       const reply = event.data
       if (reply.id !== nextId.current) return // a newer config is already in flight
@@ -58,9 +74,13 @@ export function useGenerator(config: PartConfig) {
         reportedSlow.current.add(part)
         posthog.capture('preview_slow', { build_ms: ms })
       }
+      const first = !warm.current
+      warm.current ||= reply.kind === 'mesh' || reply.failure.cause !== 'load'
       if (reply.kind === 'error') {
-        setError(reply.message)
+        fail(failureError(reply))
       } else {
+        // The first build also waits for the WASM module and the font, so it is told apart.
+        posthog.metrics?.histogram('preview.duration', ms, { unit: 'ms', attributes: { part, first } })
         setPreview(reply.mesh)
         setBuilt(sent.current)
         setGrams(reply.grams)
@@ -77,5 +97,14 @@ export function useGenerator(config: PartConfig) {
     else send(config)
   }, [config, send])
 
-  return { preview, built, grams, error, buildMs }
+  return {
+    preview,
+    built,
+    grams,
+    error: error?.message,
+    /** Why the design was turned down, and only that: crashes and failed loads go to error tracking instead. */
+    refusal: error instanceof Refusal ? error.message : undefined,
+    loadFailed: error?.message === LOAD_FAILED,
+    buildMs,
+  }
 }

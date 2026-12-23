@@ -1,5 +1,6 @@
 import { ImagePlus, X } from 'lucide-react'
 import { PROFILE_PICTURES, TOKEN_SHAPE_PICTURES } from '@/components/pictures'
+import { posthog } from 'posthog-js'
 import { useRef } from 'react'
 import { Dimension, PictureChoice, Section, ToggleSetting } from '@/components/controls'
 import { Button } from '@/components/ui/button'
@@ -131,7 +132,7 @@ export function TokenPanel({ token, patchToken, addTokenImage, tokenImageError, 
         title="Image"
         aside={
           token.image && (
-            <span className="readout min-w-0 truncate text-xs text-muted-foreground" title={token.image.name}>
+            <span className="ph-no-capture readout min-w-0 truncate text-xs text-muted-foreground" title={token.image.name}>
               {token.image.name}
             </span>
           )
@@ -156,13 +157,20 @@ export function TokenPanel({ token, patchToken, addTokenImage, tokenImageError, 
             {token.image ? 'Replace image' : 'Add image'}
           </Button>
           {token.image && (
-            <Button variant="outline" size="sm" onClick={() => patchToken({ image: null })}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                posthog.capture('token_image_removed')
+                patchToken({ image: null })
+              }}
+            >
               <X />
               Remove
             </Button>
           )}
         </ButtonGroup>
-        {tokenImageError && <FieldDescription className="text-destructive">{tokenImageError}</FieldDescription>}
+        {tokenImageError && <FieldDescription className="ph-no-capture text-destructive">{tokenImageError}</FieldDescription>}
         {token.image ? (
           <>
             <Dimension

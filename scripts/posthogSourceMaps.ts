@@ -2,6 +2,14 @@ import posthog from '@posthog/rollup-plugin'
 
 type Environment = Record<string, string | undefined>
 
+const token = 'VITE_POSTHOG_PROJECT_TOKEN'
+
+/** Why a CI build that reports to PostHog leaves its stack traces unreadable there, or undefined when it does not. */
+export function missingSourceMapsWarning(env: Environment) {
+  if (env.CI !== 'true' || !env[token] || env.POSTHOG_UPLOAD_SOURCEMAPS === 'false' || postHogSourceMaps(env)) return undefined
+  return `${token} is set but POSTHOG_CLI_API_KEY and POSTHOG_CLI_PROJECT_ID are not both set, so no source maps are uploaded and PostHog shows minified stack traces.`
+}
+
 /**
  * PostHog's source-map upload for the browser bundle and its web workers, or undefined when this build does not upload.
  * Uploads run in CI with credentials; `POSTHOG_UPLOAD_SOURCEMAPS` forces them on (`true`) or off (`false`).

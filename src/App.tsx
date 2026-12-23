@@ -59,18 +59,9 @@ import { useGenerator } from '@/lib/useGenerator'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { generatorForPath, PAGES } from '@/lib/pages'
 import { posthog } from 'posthog-js'
-import { applyBase } from '@/lib/baseLink'
-import { shareLink, type SharedLink } from '@/lib/shareLink'
-import {
-  applyWorkspaceSetup,
-  loadWorkspace,
-  resetGenerator,
-  resetShared,
-  saveWorkspace,
-  sharedMagnetLimits,
-  synchronizeWorkspace,
-  type WorkspaceState,
-} from '@/lib/workspace'
+import type { Opening } from '@/lib/opening'
+import { shareLink } from '@/lib/shareLink'
+import { resetGenerator, resetShared, saveWorkspace, sharedMagnetLimits, synchronizeWorkspace, type WorkspaceState } from '@/lib/workspace'
 
 type Generator = (typeof PAGES)[number]['value']
 
@@ -81,22 +72,9 @@ const modelForPath = (): Generator => generatorForPath(window.location.pathname)
 
 const SHARE_NOTICE_MS = 5000
 
-/** `sharedLink` is what a share or base link carried, laid over the saved workspace. */
-export function App({ sharedLink }: { sharedLink?: SharedLink }) {
-  const [opened] = useState(() => {
-    const saved = loadWorkspace(window.localStorage)
-    const shared =
-      sharedLink === undefined
-        ? undefined
-        : 'base' in sharedLink
-          ? { workspace: applyBase(saved, sharedLink.base), part: 'base' as const }
-          : applyWorkspaceSetup(saved, sharedLink.setup)
-    return {
-      workspace: shared?.workspace ?? saved,
-      model: shared ? PAGES.find((item) => item.part === shared.part)!.value : modelForPath(),
-    }
-  })
-  const [workspace, setWorkspaceState] = useState(opened.workspace)
+/** `opening` is the workspace and generator the page starts on, settled before the app renders. */
+export function App({ opening }: { opening: Opening }) {
+  const [workspace, setWorkspaceState] = useState(opening.workspace)
   const config = workspace.base
   const holder = workspace.holder
   const paintingTray = workspace.paintingTray
@@ -127,7 +105,7 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
         },
       }
     })
-  const [model, setModel] = useState<Generator>(opened.model)
+  const [model, setModel] = useState<Generator>(opening.model)
   /** A view of the preview, not part of the design, so it is neither saved nor shared. */
   const [exploded, setExploded] = useState(false)
   const explodable = model === 'painting' || model === 'counter'
@@ -140,12 +118,11 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
       posthog.capture('token_image_added', { width: image.width, height: image.height, type: file.type })
       patchToken({ image })
     } catch (failure) {
+      // The error names the person's file, so only its type and size are sent.
+      posthog.capture('token_image_rejected', { type: file.type, size_kb: Math.round(file.size / 1024) })
       setTokenImageError(failure instanceof Error ? failure.message : String(failure))
     }
   }
-  useEffect(() => {
-    if (sharedLink) posthog.capture('share_link_opened', { kind: 'base' in sharedLink ? 'base' : 'setup', generator: opened.model })
-  }, [sharedLink, opened])
   const dropTokenImage = useEffectEvent((file: File) => void addTokenImage(file))
   useEffect(() => {
     if (model !== 'token') return
@@ -179,11 +156,11 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
                 ? token
                 : counter
   const previewConfig = explodable ? { ...partConfig, exploded } : partConfig
-  const { preview, built, grams, error, buildMs } = useGenerator(previewConfig)
+  const { preview, built, grams, error, refusal, loadFailed, buildMs } = useGenerator(previewConfig)
   const reportBlocked = useEffectEvent((message: string) => posthog.capture('preview_blocked', { message, build_ms: buildMs }))
   useEffect(() => {
-    if (error) reportBlocked(error)
-  }, [error])
+    if (refusal) reportBlocked(refusal)
+  }, [refusal])
   // Every event says which generator was on screen, so settings, tours and colours split by part without repeating it.
   useEffect(() => posthog.register({ generator: model }), [model])
   const reached = useTourProgress(model)
@@ -200,11 +177,6 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
       }),
   }
   const startTour = (mode?: 'first') => void runTour(model, mode ?? (unfinished ? 'resume' : 'replay'), docked ? undefined : drawer)
-
-  useEffect(() => {
-    const href = PAGES.find((item) => item.value === opened.model)!.href
-    if (window.location.pathname !== href) window.history.replaceState(null, '', href + window.location.search + window.location.hash)
-  }, [opened])
 
   const [shareNotice, setShareNotice] = useState<{ text: string }>()
   useEffect(() => {
@@ -638,7 +610,7 @@ export function App({ sharedLink }: { sharedLink?: SharedLink }) {
             <div className="pointer-events-none absolute inset-x-12 top-5 flex flex-col gap-2">
               {(error || exportError) && (
                 <div role="alert" className="border border-destructive/50 bg-card/90 px-3 py-2 backdrop-blur-sm text-xs text-destructive">
-                  {error ? `${error}. Showing the last model that built.` : `Export failed: ${exportError}`}
+                  {loadFailed ? error : error ? `${error}. Showing the last model that built.` : `Export failed: ${exportError}`}
                 </div>
               )}
               <output className="block empty:hidden border border-measure/50 bg-card/90 px-3 py-2 backdrop-blur-sm text-xs text-measure">

@@ -41,7 +41,8 @@ export function readShareHash(hash: string): unknown {
   }
 }
 
-export type SharedLink = { setup: unknown } | { base: LinkedBase }
+/** What a link carried; `undefined` inside means it was one of ours but could not be read. */
+export type SharedLink = { setup: unknown } | { base: LinkedBase | undefined }
 
 /** Removes a share or base hash from the address so a later reload uses the saved workspace, and returns what it carried. */
 export function takeShareHash(): SharedLink | undefined {
@@ -49,6 +50,5 @@ export function takeShareHash(): SharedLink | undefined {
   if (!hash.startsWith(HASH_PREFIX) && !hash.startsWith(BASE_HASH_PREFIX)) return undefined
   window.history.replaceState(null, '', pathname + search)
   if (hash.startsWith(HASH_PREFIX)) return { setup: readShareHash(hash) }
-  const base = readBaseHash(hash)
-  return base ? { base } : undefined
+  return { base: readBaseHash(hash) }
 }

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
 import viteReact from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
-import { postHogSourceMaps } from './scripts/posthogSourceMaps.ts'
+import { missingSourceMapsWarning, postHogSourceMaps } from './scripts/posthogSourceMaps.ts'
 import { guidePath, PAGES } from './src/lib/pages.ts'
 import {
   guidePageHtml,
@@ -58,7 +58,10 @@ function seo(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const sourceMaps = postHogSourceMaps({ ...loadEnv(mode, process.cwd(), ''), ...process.env })
+  const env = { ...loadEnv(mode, process.cwd(), ''), ...process.env }
+  const sourceMaps = postHogSourceMaps(env)
+  const warning = missingSourceMapsWarning(env)
+  if (warning) console.warn(warning)
   return {
     assetsInclude: ['**/*.woff'],
     resolve: { tsconfigPaths: true },

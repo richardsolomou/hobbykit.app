@@ -217,6 +217,9 @@ export function Viewer({
     controls.addEventListener('start', holdCamera)
     controls.addEventListener('change', publishCamera)
     renderer.domElement.addEventListener('wheel', holdCamera, { passive: true })
+    // The browser took the GPU back, which leaves the preview blank.
+    const reportContextLost = () => posthog.capture('preview_context_lost')
+    renderer.domElement.addEventListener('webglcontextlost', reportContextLost)
     publishCamera()
 
     let lastWidth = -1
@@ -310,6 +313,7 @@ export function Viewer({
       cancelAnimationFrame(raf)
       observer.disconnect()
       renderer.domElement.removeEventListener('wheel', holdCamera)
+      renderer.domElement.removeEventListener('webglcontextlost', reportContextLost)
       controls.removeEventListener('start', holdCamera)
       controls.removeEventListener('change', publishCamera)
       controls.dispose()

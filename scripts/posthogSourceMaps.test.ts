@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { build } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { postHogSourceMaps } from './posthogSourceMaps'
+import { missingSourceMapsWarning, postHogSourceMaps } from './posthogSourceMaps'
 
 const credentials = { POSTHOG_CLI_API_KEY: 'phx_test', POSTHOG_CLI_PROJECT_ID: '1' }
 let directory: string
@@ -94,5 +94,22 @@ describe('an uploading build', () => {
   it('leaves no source map reference in the chunk', async () => {
     const { dist } = await uploadingBuild()
     expect(await readFile(path.join(dist, 'entry.js'), 'utf8')).not.toContain('sourceMappingURL')
+  })
+})
+
+describe('missingSourceMapsWarning', () => {
+  const ci = { CI: 'true', VITE_POSTHOG_PROJECT_TOKEN: 'phc_test' }
+
+  it('warns when a CI build reports to PostHog without upload credentials', () => {
+    expect(missingSourceMapsWarning(ci)).toContain('POSTHOG_CLI_API_KEY')
+  })
+
+  it.each([
+    ['a build that uploads', { ...ci, ...credentials }],
+    ['a build with uploads turned off', { ...ci, POSTHOG_UPLOAD_SOURCEMAPS: 'false' }],
+    ['a build without PostHog', { CI: 'true' }],
+    ['a local build', { VITE_POSTHOG_PROJECT_TOKEN: 'phc_test' }],
+  ])('stays quiet for %s', (_name, env) => {
+    expect(missingSourceMapsWarning(env)).toBeUndefined()
   })
 })

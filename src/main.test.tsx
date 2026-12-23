@@ -2,10 +2,15 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 
-const { calls, init, render } = vi.hoisted(() => ({ calls: [] as string[], init: vi.fn(), render: vi.fn() }))
+const { calls, init, capture, render } = vi.hoisted(() => ({
+  calls: [] as string[],
+  init: vi.fn(),
+  capture: vi.fn(),
+  render: vi.fn(),
+}))
 vi.mock('react-dom/client', () => ({ createRoot: () => ({ render }) }))
 vi.mock('./App', () => ({ App: () => 'application' }))
-vi.mock('./lib/shareLink', () => ({ takeShareHash: () => calls.push('takeShareHash') }))
+vi.mock('./lib/shareLink', () => ({ takeShareHash: () => void calls.push('takeShareHash') }))
 vi.mock('@posthog/react', () => ({
   PostHogProvider: ({ children }: { children: ReactNode }) => children,
   PostHogErrorBoundary: ({ children }: { children: ReactNode }) => children,
@@ -15,6 +20,10 @@ vi.mock('posthog-js', () => ({
     init: (...args: unknown[]) => {
       calls.push('init')
       init(...args)
+    },
+    capture: (...args: unknown[]) => {
+      calls.push('capture')
+      capture(...args)
     },
   },
 }))
@@ -27,11 +36,15 @@ afterEach(() => {
   vi.resetModules()
 })
 
-async function start(token: string) {
+async function start(token: string, pathname = '/') {
   vi.stubEnv('VITE_POSTHOG_PROJECT_TOKEN', token)
   vi.stubEnv('VITE_POSTHOG_HOST', token ? 'https://eu.i.posthog.com' : '')
   vi.stubGlobal('document', { getElementById: () => ({}) })
-  vi.stubGlobal('window', { location: { hostname: 'hobbykit.app' } })
+  vi.stubGlobal('window', {
+    location: { hostname: 'hobbykit.app', pathname, search: '', hash: '' },
+    history: { replaceState: () => calls.push('replaceState') },
+    localStorage: { getItem: () => null },
+  })
   await import('./main')
 }
 
@@ -43,6 +56,12 @@ it('starts PostHog with the configured project', async () => {
 it('takes the shared setup out of the URL before PostHog starts', async () => {
   await start('phc_test')
   expect(calls).toEqual(['takeShareHash', 'init'])
+})
+
+it('records an address that is no page once PostHog has started, after moving to one that is', async () => {
+  await start('phc_test', '/nope')
+  expect(calls).toEqual(['takeShareHash', 'replaceState', 'init', 'capture'])
+  expect(capture).toHaveBeenCalledWith('page_not_found', { path: '/nope' })
 })
 
 it('keeps the application usable without a telemetry token', async () => {
