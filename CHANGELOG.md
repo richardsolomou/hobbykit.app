@@ -1,5 +1,11 @@
 # hobbykit
 
+## 0.28.2
+
+### Patch Changes
+
+- 53964e3: The spray tray and counter pages no longer rebuild their model over and over while nothing changes, which used battery and processor time for as long as they were open.
+
 ## 0.28.1
 
 ### Patch Changes
