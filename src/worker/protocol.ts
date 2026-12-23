@@ -21,6 +21,8 @@ export interface WorkerFailure {
   name: string
   message: string
   stack?: string
+  /** The worker files' source-map IDs by registration stack, as PostHog's build plugin leaves them on the worker's own global. */
+  chunkIds?: Record<string, string>
 }
 
 export type WorkerReply =

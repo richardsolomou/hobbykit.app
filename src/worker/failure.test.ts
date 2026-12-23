@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { describeFailure, failureError, LOAD_FAILED, Refusal, workerLoadError } from './failure'
+
+afterEach(() => vi.unstubAllGlobals())
 
 /** What the page sees of an error thrown in the worker, after the clone a message makes. */
 const received = (error: unknown, loaded = true) =>
@@ -33,4 +35,12 @@ it('tells the person to reload when the worker files did not load, and keeps the
 it('gives a worker script that did not load a reason, though the browser gives none', () => {
   const error = workerLoadError({} as ErrorEvent)
   expect([error.message, (error.cause as Error).message]).toEqual([LOAD_FAILED, 'The geometry worker script did not load'])
+})
+
+it("adds the worker's source-map IDs to the page's, where the SDK looks them up", () => {
+  vi.stubGlobal('_posthogChunkIds', { 'worker stack': 'worker-id' })
+  const reply = { id: 1, kind: 'error' as const, failure: describeFailure(new TypeError('x is undefined'), true) }
+  vi.stubGlobal('_posthogChunkIds', { 'page stack': 'page-id' })
+  failureError(structuredClone(reply))
+  expect(Reflect.get(globalThis, '_posthogChunkIds')).toEqual({ 'page stack': 'page-id', 'worker stack': 'worker-id' })
 })

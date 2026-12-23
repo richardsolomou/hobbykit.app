@@ -11,6 +11,15 @@ export interface Opening {
   events: [name: string, properties: Properties][]
 }
 
+/** A link is untrusted, and migrating a malformed setup can throw, which here would leave the page blank. */
+function readableSetup(saved: WorkspaceState, setup: unknown) {
+  try {
+    return applyWorkspaceSetup(saved, setup)
+  } catch {
+    return undefined
+  }
+}
+
 /** The saved workspace with what a share or base link carried laid over it, and the generator to show. */
 function openWorkspace(sharedLink: SharedLink | undefined): Opening {
   const events: Opening['events'] = []
@@ -27,7 +36,7 @@ function openWorkspace(sharedLink: SharedLink | undefined): Opening {
   const shared =
     'base' in sharedLink
       ? sharedLink.base && { workspace: applyBase(saved, sharedLink.base), part: 'base' as const }
-      : applyWorkspaceSetup(saved, sharedLink.setup)
+      : readableSetup(saved, sharedLink.setup)
   const model = shared ? PAGES.find((page) => page.part === shared.part)!.value : fromPath
   events.push([shared ? 'share_link_opened' : 'share_link_unreadable', { kind, generator: model }])
   return { workspace: shared?.workspace ?? saved, model, events }

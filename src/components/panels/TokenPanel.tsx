@@ -132,7 +132,7 @@ export function TokenPanel({ token, patchToken, addTokenImage, tokenImageError, 
         title="Image"
         aside={
           token.image && (
-            <span className="readout min-w-0 truncate text-xs text-muted-foreground" title={token.image.name}>
+            <span className="ph-no-capture readout min-w-0 truncate text-xs text-muted-foreground" title={token.image.name}>
               {token.image.name}
             </span>
           )
@@ -170,7 +170,7 @@ export function TokenPanel({ token, patchToken, addTokenImage, tokenImageError, 
             </Button>
           )}
         </ButtonGroup>
-        {tokenImageError && <FieldDescription className="text-destructive">{tokenImageError}</FieldDescription>}
+        {tokenImageError && <FieldDescription className="ph-no-capture text-destructive">{tokenImageError}</FieldDescription>}
         {token.image ? (
           <>
             <Dimension

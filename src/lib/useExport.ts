@@ -71,7 +71,7 @@ export function useExport({ model, config, name, filaments, width, length, batch
     const started = performance.now()
     const finish = (outcome: 'success' | 'refused' | 'failed') => {
       const ms = Math.round(performance.now() - started)
-      posthog.metrics?.histogram('export.duration', ms, { unit: 'ms', attributes: { part: model, format, outcome } })
+      posthog.metrics?.histogram('export.duration', ms, { unit: 'ms', attributes: { part: config.kind ?? 'base', format, outcome } })
       return ms
     }
     try {

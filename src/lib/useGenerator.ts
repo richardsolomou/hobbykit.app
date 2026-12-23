@@ -51,12 +51,14 @@ export function useGenerator(config: PartConfig) {
   useEffect(() => {
     const instance = new Worker(new URL('../worker/geometry.worker.ts', import.meta.url), { type: 'module' })
     worker.current = instance
-    /** Shows a failure and reports it, unless it is a refusal, once per message a visit: a broken build fails on every drag step. */
+    /** Shows a failure and reports it, unless it is a refusal, once per part and message a visit: a broken build fails on every drag step. */
     const fail = (failure: Error) => {
       setError(failure)
-      if (failure instanceof Refusal || reportedFailures.current.has(failure.message)) return
-      reportedFailures.current.add(failure.message)
-      posthog.captureException(failure, { build: 'preview', part: sent.current?.kind ?? 'base' })
+      const part = sent.current?.kind ?? 'base'
+      const key = `${part} ${failure.message}`
+      if (failure instanceof Refusal || reportedFailures.current.has(key)) return
+      reportedFailures.current.add(key)
+      posthog.captureException(failure, { build: 'preview', part })
     }
     instance.onerror = (event) => {
       event.preventDefault()
@@ -72,12 +74,13 @@ export function useGenerator(config: PartConfig) {
         reportedSlow.current.add(part)
         posthog.capture('preview_slow', { build_ms: ms })
       }
+      const first = !warm.current
+      warm.current ||= reply.kind === 'mesh' || reply.failure.cause !== 'load'
       if (reply.kind === 'error') {
         fail(failureError(reply))
       } else {
         // The first build also waits for the WASM module and the font, so it is told apart.
-        posthog.metrics?.histogram('preview.duration', ms, { unit: 'ms', attributes: { part, first: !warm.current } })
-        warm.current = true
+        posthog.metrics?.histogram('preview.duration', ms, { unit: 'ms', attributes: { part, first } })
         setPreview(reply.mesh)
         setBuilt(sent.current)
         setGrams(reply.grams)

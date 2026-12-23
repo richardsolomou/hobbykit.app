@@ -36,7 +36,9 @@ it('opens a linked base', () => {
 it.each([
   ['setup', { setup: undefined }],
   ['base', { base: undefined }],
-])('reports an unreadable %s link apart from an opened one', (kind, link) => {
+  ['malformed setup', { setup: { v: 1, version: 26, part: 'base', config: {} } }],
+])('reports an unreadable %s link apart from an opened one', (name, link) => {
+  const kind = name === 'base' ? 'base' : 'setup'
   expect(open('/tokens', link).events).toEqual([['share_link_unreadable', { kind, generator: 'token' }]])
 })
 
@@ -48,7 +50,7 @@ it('reports saved settings that start over', () => {
   expect(open('/', undefined, '{"version":31,"workspace":1}').events).toEqual([['saved_settings_lost', { saved_version: 31 }]])
 })
 
-it('still opens where storage is blocked', () => {
+it('does not throw before the app renders where storage is blocked', () => {
   vi.stubGlobal('window', {
     location: { pathname: '/', search: '', hash: '' },
     get localStorage() {
