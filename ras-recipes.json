@@ -35,7 +35,7 @@
         "posthog.tsx drops captureRenderError, because the app has no router whose defaultOnCatch would call it.",
         "Logs and metrics report as service hobbykit with the package version, not hobbykit-web, keeping the service name production already reports under.",
         "startPostHog.ts lays the app's own options over postHogOptions: dead clicks, no URL hashes, no replay headers or bodies, and before_send hooks that drop unactionable exceptions and name a pageview's generator.",
-        "posthogSourceMaps.ts adds missingSourceMapsWarning, which vite.config.ts prints, because a Cloudflare build without the credentials skipped uploads silently.",
+        "posthogSourceMaps.ts adds missingSourceMapsWarning, which vite.config.ts prints, because a Cloudflare build without the credentials skipped uploads silently, and installPostHogCli, which it runs before an uploading build, because posthog-cli downloads its program on first use and two bundles raced for it. withWorkers hands worker files to the page's upload step, because Vite never runs the worker plugin's own.",
         "postHogSourceMaps also reads the older POSTHOG_API_KEY, POSTHOG_PROJECT_ID, and POSTHOG_HOST names, because the Cloudflare Pages build may still set them."
       ]
     },
