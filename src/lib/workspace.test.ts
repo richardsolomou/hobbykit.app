@@ -930,3 +930,21 @@ describe('low-profile holders', () => {
     expect(loadWorkspace(storage).holder).toMatchObject({ slotDepth, height })
   })
 })
+
+describe('saved settings that cannot be read', () => {
+  const lostFrom = (saved: string | null) => {
+    const lost: (number | null)[] = []
+    const workspace = loadWorkspace({ getItem: () => saved, setItem: () => undefined }, (version) => lost.push(version))
+    expect(workspace).toEqual(defaultWorkspace())
+    return lost
+  }
+
+  it.each([
+    ['settings that fail validation', '{"version":31,"workspace":{"base":1}}', [31]],
+    ['a version from the future', '{"version":9999,"workspace":{}}', [9999]],
+    ['broken text', '{', [null]],
+    ['no saved settings', null, []],
+  ])('reports %s', (_name, saved, versions) => {
+    expect(lostFrom(saved)).toEqual(versions)
+  })
+})

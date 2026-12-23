@@ -15,4 +15,14 @@ export interface WorkerRequest {
   config: BuildConfig
 }
 
-export type WorkerReply = { id: number; kind: 'mesh'; mesh: MeshData; grams: number } | { id: number; kind: 'error'; message: string }
+export interface WorkerFailure {
+  /** The worker's own files did not load, the generator refused the design, or the build broke. */
+  cause: 'load' | 'refusal' | 'crash'
+  name: string
+  message: string
+  stack?: string
+}
+
+export type WorkerReply =
+  | { id: number; kind: 'mesh'; mesh: MeshData; grams: number }
+  | { id: number; kind: 'error'; failure: WorkerFailure }

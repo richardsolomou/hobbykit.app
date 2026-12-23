@@ -12,12 +12,16 @@ import { buildPaintRack } from '@/core/geometry/paintRack'
 import { buildFlightStem } from '@/core/geometry/stem'
 import { buildCounter } from '@/core/geometry/counter'
 import type { BuildConfig } from '@/core/geometry/types'
+import { describeFailure } from './failure'
 import type { MeshData, WorkerReply, WorkerRequest } from './protocol'
 
 const ready = Promise.all([
   loadManifold(() => wasmUrl),
   fetch(fontUrl)
-    .then((r) => r.arrayBuffer())
+    .then((r) => {
+      if (!r.ok) throw new Error(`The label font answered ${r.status}`)
+      return r.arrayBuffer()
+    })
     .then(parse),
 ])
 
@@ -56,13 +60,15 @@ const send = (reply: WorkerReply, transfer: ArrayBufferLike[]) => self.postMessa
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const { id, config } = event.data
+  let loaded = false
   try {
     const [wasm, font] = await ready
+    loaded = true
     const result = build(wasm, font, config)
     const mesh = toMeshData(result)
     const buffers = [mesh, mesh.inserts, mesh.third].flatMap((part) => (part ? [part.positions.buffer, part.indices.buffer] : []))
     send({ id, kind: 'mesh', mesh, grams: result.stats.grams }, buffers)
   } catch (error) {
-    send({ id, kind: 'error', message: error instanceof Error ? error.message : String(error) }, [])
+    send({ id, kind: 'error', failure: describeFailure(error, loaded) }, [])
   }
 }

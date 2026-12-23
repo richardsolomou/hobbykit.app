@@ -12,6 +12,7 @@ import { counterLayout, counterParts } from '@/core/geometry/counter'
 import type { BaseConfig, CounterConfig, PaintingTrayConfig, PartConfig } from '@/core/geometry/types'
 import type { FilamentColours } from '@/core/geometry/filaments'
 import { posthog } from 'posthog-js'
+import { Refusal } from '@/worker/failure'
 import { designProperties } from './analytics'
 import { batchFileName } from './batch'
 import { buildMesh } from './buildMesh'
@@ -68,11 +69,22 @@ export function useExport({ model, config, name, filaments, width, length, batch
     setExporting(format)
     setError(undefined)
     const started = performance.now()
+    const finish = (outcome: 'success' | 'refused' | 'failed') => {
+      const ms = Math.round(performance.now() - started)
+      posthog.metrics?.histogram('export.duration', ms, { unit: 'ms', attributes: { part: model, format, outcome } })
+      return ms
+    }
     try {
       await operation()
-      posthog.capture(event, { format, ...properties, duration_ms: Math.round(performance.now() - started) })
+      posthog.capture(event, { format, ...properties, duration_ms: finish('success') })
     } catch (failure) {
-      posthog.captureException(failure, { export_format: format, model })
+      if (failure instanceof Refusal) {
+        finish('refused')
+        posthog.capture('export_blocked', { format, message: failure.message })
+      } else {
+        finish('failed')
+        posthog.captureException(failure, { export_format: format, model })
+      }
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
       setExporting(undefined)

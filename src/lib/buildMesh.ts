@@ -1,4 +1,5 @@
 import type { BuildConfig } from '@/core/geometry/types'
+import { failureError, workerLoadError } from '@/worker/failure'
 import type { MeshData, WorkerReply, WorkerRequest } from '@/worker/protocol'
 
 /** Builds one mesh in an isolated worker, used by exports without replacing the preview. */
@@ -11,12 +12,12 @@ export function buildMesh(config: BuildConfig): Promise<MeshData> {
       const reply = event.data
       if (reply.id !== id) return
       worker.terminate()
-      if (reply.kind === 'error') reject(new Error(reply.message))
+      if (reply.kind === 'error') reject(failureError(reply))
       else resolve(reply.mesh)
     }
     worker.onerror = (event) => {
       worker.terminate()
-      reject(new Error(event.message))
+      reject(workerLoadError(event))
     }
     worker.postMessage({ id, config } satisfies WorkerRequest)
   })

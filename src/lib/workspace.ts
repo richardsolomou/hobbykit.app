@@ -317,15 +317,22 @@ function validWorkspace(value: unknown): WorkspaceState | undefined {
   return workspace && synchronizeWorkspace(workspace)
 }
 
-export function loadWorkspace(storage: SettingsStorage): WorkspaceState {
+/** `onLost` hears when saved settings exist but cannot be read, so they start over; it gets their version, or null without one. */
+export function loadWorkspace(storage: SettingsStorage, onLost?: (version: number | null) => void): WorkspaceState {
+  let saved: string | null = null
+  let version: unknown
   try {
-    const saved = storage.getItem(WORKSPACE_KEY)
+    saved = storage.getItem(WORKSPACE_KEY)
     if (saved === null) return defaultWorkspace()
     const parsed = JSON.parse(saved) as { version?: unknown; workspace?: unknown }
-    return validWorkspace(migrateWorkspace(parsed.version, parsed.workspace)) ?? defaultWorkspace()
+    version = parsed.version
+    const workspace = validWorkspace(migrateWorkspace(version, parsed.workspace))
+    if (workspace) return workspace
   } catch {
-    return defaultWorkspace()
+    // Storage can be unavailable, and saved text or a migration of it can be broken.
   }
+  if (saved !== null) onLost?.(typeof version === 'number' ? version : null)
+  return defaultWorkspace()
 }
 
 const PARTS: readonly GeneratorSettings[] = ['base', 'holder', 'paintingTray', 'paintRack', 'stem', 'token', 'counter']

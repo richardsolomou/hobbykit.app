@@ -3,7 +3,8 @@ import { App } from './App'
 import { AdvancedProvider, storedAdvanced } from './lib/advanced'
 import { PostHogIntegration } from './client/posthog'
 import { initPostHog } from './client/startPostHog'
-import { generatorForPath } from './lib/pages'
+import { posthog } from 'posthog-js'
+import { openApp } from './lib/opening'
 import { takeShareHash } from './lib/shareLink'
 import './styles.css'
 
@@ -11,13 +12,14 @@ const root = document.getElementById('root')
 if (!root) throw new Error('Missing #root')
 
 // Taken before analytics starts, so a shared setup never reaches a captured URL.
-const sharedLink = takeShareHash()
-initPostHog({ generator: generatorForPath(window.location.pathname), advanced_settings_shown: storedAdvanced() })
+const opening = openApp(takeShareHash())
+initPostHog({ generator: opening.model, advanced_settings_shown: storedAdvanced() })
+for (const [name, properties] of opening.events) posthog.capture(name, properties)
 
 createRoot(root).render(
   <PostHogIntegration>
     <AdvancedProvider>
-      <App sharedLink={sharedLink} />
+      <App opening={opening} />
     </AdvancedProvider>
   </PostHogIntegration>,
 )

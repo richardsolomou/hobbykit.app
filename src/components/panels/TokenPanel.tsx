@@ -1,5 +1,6 @@
 import { ImagePlus, X } from 'lucide-react'
 import { PROFILE_PICTURES, TOKEN_SHAPE_PICTURES } from '@/components/pictures'
+import { posthog } from 'posthog-js'
 import { useRef } from 'react'
 import { Dimension, PictureChoice, Section, ToggleSetting } from '@/components/controls'
 import { Button } from '@/components/ui/button'
@@ -156,7 +157,14 @@ export function TokenPanel({ token, patchToken, addTokenImage, tokenImageError, 
             {token.image ? 'Replace image' : 'Add image'}
           </Button>
           {token.image && (
-            <Button variant="outline" size="sm" onClick={() => patchToken({ image: null })}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                posthog.capture('token_image_removed')
+                patchToken({ image: null })
+              }}
+            >
               <X />
               Remove
             </Button>

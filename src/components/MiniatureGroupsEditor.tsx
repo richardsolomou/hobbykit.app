@@ -48,6 +48,7 @@ export function MiniatureGroupsEditor({ groups, fittedByGroup, spareByGroup, onC
     const current = next[index]
     next[index] = next[target]
     next[target] = current
+    posthog.capture('holder_group_moved', { direction: direction < 0 ? 'up' : 'down', group_count: groups.length })
     onChange(next)
   }
 

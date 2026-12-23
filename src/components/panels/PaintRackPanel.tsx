@@ -270,7 +270,10 @@ function AddPieces({
         variant="outline"
         aria-label={`Add an end to the ${side}`}
         disabled={closed}
-        onClick={() => patch(side === 'left' ? { leftEnd: true } : { rightEnd: true })}
+        onClick={() => {
+          posthog.capture('paint_rack_piece_added', { kind: `${side}-end`, side })
+          patch(side === 'left' ? { leftEnd: true } : { rightEnd: true })
+        }}
       >
         <Plus /> End
       </Button>
