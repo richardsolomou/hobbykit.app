@@ -1,6 +1,19 @@
+import { execFileSync } from 'node:child_process'
+import path from 'node:path'
 import posthog from '@posthog/rollup-plugin'
 
 type Environment = Record<string, string | undefined>
+
+/**
+ * Downloads PostHog's upload program when the install left it out. `posthog-cli` otherwise fetches it on first use, and
+ * the page's and the worker's bundles start it at the same moment, so one ran a file the other was still writing.
+ */
+export function installPostHogCli() {
+  // Where the plugin looks for it, in its order: pnpm links a dependency's own tools only in the second folder.
+  const folders = ['node_modules/.bin', 'node_modules/.pnpm/node_modules/.bin'].map((folder) => path.resolve(folder))
+  const PATH = [...folders, process.env.PATH].join(path.delimiter)
+  execFileSync('posthog-cli', ['--version'], { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, PATH } })
+}
 
 const token = 'VITE_POSTHOG_PROJECT_TOKEN'
 

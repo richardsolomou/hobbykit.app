@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { build } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { missingSourceMapsWarning, postHogSourceMaps } from './posthogSourceMaps'
+import { installPostHogCli, missingSourceMapsWarning, postHogSourceMaps } from './posthogSourceMaps'
 
 const credentials = { POSTHOG_CLI_API_KEY: 'phx_test', POSTHOG_CLI_PROJECT_ID: '1' }
 let directory: string
@@ -95,6 +95,11 @@ describe('an uploading build', () => {
     const { dist } = await uploadingBuild()
     expect(await readFile(path.join(dist, 'entry.js'), 'utf8')).not.toContain('sourceMappingURL')
   })
+})
+
+it('fetches the upload program before any bundle can start it', async () => {
+  installPostHogCli()
+  expect(await readFile(path.join(directory, 'cli.log'), 'utf8')).toBe('--version\n')
 })
 
 describe('missingSourceMapsWarning', () => {
