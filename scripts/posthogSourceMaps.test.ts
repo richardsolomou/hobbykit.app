@@ -97,6 +97,38 @@ describe('an uploading build', () => {
   })
 })
 
+describe('a build with a web worker', () => {
+  async function workerBuild() {
+    await writeFile(path.join(directory, 'worker.js'), 'self.onmessage = () => self.postMessage(1)\n')
+    await writeFile(
+      path.join(directory, 'entry.js'),
+      "export const start = () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })\n",
+    )
+    const { client, worker } = postHogSourceMaps({ ...credentials, POSTHOG_UPLOAD_SOURCEMAPS: 'true' })!
+    const outDir = path.join(directory, 'dist')
+    await build({
+      root: directory,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [client],
+      worker: { plugins: () => [worker()] },
+      build: { outDir, rolldownOptions: { input: path.join(directory, 'entry.js'), preserveEntrySignatures: 'strict' } },
+    })
+    const files = await readdir(outDir, { recursive: true })
+    return { files, log: await readFile(path.join(directory, 'cli.log'), 'utf8') }
+  }
+
+  it("uploads the worker's file, whose build Vite never writes itself", async () => {
+    const { files, log } = await workerBuild()
+    const worker = files.find((file) => /worker-.*\.js$/.test(file))!
+    expect(log).toContain(path.join(directory, 'dist', worker))
+  })
+
+  it('leaves no source map in the output', async () => {
+    expect((await workerBuild()).files.filter((file) => file.endsWith('.map'))).toEqual([])
+  })
+})
+
 it('fetches the upload program before any bundle can start it', async () => {
   installPostHogCli()
   expect(await readFile(path.join(directory, 'cli.log'), 'utf8')).toBe('--version\n')

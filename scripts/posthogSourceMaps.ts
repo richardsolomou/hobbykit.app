@@ -24,6 +24,30 @@ export function missingSourceMapsWarning(env: Environment) {
 }
 
 /**
+ * Vite writes a worker's files with the page's, as assets, so the worker's own plugin never reaches its upload step and
+ * the page's skips them. Shown as chunks, each one that has a map is uploaded, and its map deleted, with the page's.
+ */
+function withWorkers(plugin: ReturnType<typeof posthog>) {
+  const hook = plugin.writeBundle
+  if (typeof hook !== 'object') throw new Error('@posthog/rollup-plugin no longer uploads in writeBundle, so workers would be missed')
+  const { handler } = hook
+  return {
+    ...plugin,
+    writeBundle: {
+      sequential: true as const,
+      handler(this: ThisParameterType<typeof handler>, ...[options, bundle]: Parameters<typeof handler>) {
+        const workers = Object.values(bundle).flatMap((file) =>
+          file.type === 'asset' && file.fileName.endsWith('.js') && `${file.fileName}.map` in bundle
+            ? [[file.fileName, { type: 'chunk', fileName: file.fileName, code: String(file.source) }]]
+            : [],
+        )
+        return handler.call(this, options, { ...bundle, ...Object.fromEntries(workers) })
+      },
+    },
+  }
+}
+
+/**
  * PostHog's source-map upload for the browser bundle and its web workers, or undefined when this build does not upload.
  * Uploads run in CI with credentials; `POSTHOG_UPLOAD_SOURCEMAPS` forces them on (`true`) or off (`false`).
  */
@@ -45,7 +69,7 @@ export function postHogSourceMaps(env: Environment) {
     })
   return {
     // The server bundle is not what browsers run, and Nitro bundles it again, so its maps would describe nothing deployed.
-    client: { ...plugin(), applyToEnvironment: (environment: { name: string }) => environment.name === 'client' },
+    client: { ...withWorkers(plugin()), applyToEnvironment: (environment: { name: string }) => environment.name === 'client' },
     // Workers build separately, and each build needs its own instance.
     worker: plugin,
   }
