@@ -1800,3 +1800,23 @@ test('says the model builder failed to load instead of showing an empty preview 
   await expect(page.getByRole('alert')).toHaveText('The model builder failed to load. Reload the page to try again.')
   await expect(footer(page)).toContainText(/blocked/i)
 })
+
+for (const path of ['/spray-tray', '/counters'])
+  test(`builds ${path} once and then rests @ci`, async ({ page }) => {
+    await page.addInitScript(() => {
+      window.Worker = class extends Worker {
+        override postMessage(message: unknown) {
+          document.documentElement.dataset.builds = String(Number(document.documentElement.dataset.builds ?? 0) + 1)
+          super.postMessage(message)
+        }
+      }
+    })
+    await page.goto(path)
+    await settled(page)
+    await expect(drawn(page)).toHaveAttribute('data-triangles', /[1-9]/)
+    const builds = () => page.locator('html').getAttribute('data-builds')
+    const before = await builds()
+    // Long enough for several builds of either part, had each finished one started the next.
+    await page.waitForTimeout(1500)
+    expect(await builds()).toBe(before)
+  })
