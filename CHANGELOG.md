@@ -1,5 +1,11 @@
 # hobbykit
 
+## 0.28.3
+
+### Patch Changes
+
+- 4c82c39: Start HobbyKit again in browsers a couple of years old, where the page showed but nothing could be pressed.
+
 ## 0.28.2
 
 ### Patch Changes
