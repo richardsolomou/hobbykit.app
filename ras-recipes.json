@@ -30,6 +30,7 @@
         "src/server/posthogProxy.ts": null
       },
       "notes": [
+        "src/contracts/posthog.ts parses the host with `new URL`, as version 7 of the recipe does, because `URL.parse` stops the page in browsers without it.",
         "The app has no TanStack Start server, so it skips the /t ingest proxy and its route and follows Direct ingestion: postHogOptions sends straight to environment.host, and ingestPath stays unused in the contract.",
         "initPostHog() starts PostHog from src/main.tsx after takeShareHash() strips the shared setup from the URL, instead of on module load, so a shared setup never reaches a captured URL.",
         "posthog.tsx drops captureRenderError, because the app has no router whose defaultOnCatch would call it.",
